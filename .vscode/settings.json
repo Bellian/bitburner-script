@@ -1,0 +1,7 @@
+{
+    "bitburner.authToken": "Wv0AKyPmEJtCVr5aqMSbAAMJ6CWpsmYt9zHyvrJrSKS6s6gya009NOBsR+5TpUNy",
+    "bitburner.fileWatcher.enable": true,
+    "bitburner.scriptRoot": "./src/",
+    "bitburner.showFileWatcherEnabledNotification": false,
+    "bitburner.showPushSuccessNotification": false
+}
