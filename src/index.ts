@@ -1,33 +1,31 @@
 import { NS } from "@ns";
 import { GlobalContext } from "./lib/globalContext";
 import { ResourceModule } from "./lib/modules/resourceModule";
+import { HacknetModule } from "./lib/modules/hacknetModule";
+import { delay } from "./lib/helper";
 
 export async function main(ns: NS): Promise<void> {
+    if (ns.args && ns.args[0] === 'restart') {
+        await delay(1000);
+    }
     GlobalContext.ns = ns;
 
-    // ns.tprint(`Script running blocking ${ns.getFunctionRamCost}`)
+    // new ResourceModule();
+    new HacknetModule();
 
-    new ResourceModule();
+    // init all modules
+    await GlobalContext.doInit();
 
-    // const hackModule = new HackModule();
-    // await hackModule.hack("n00dles");
-
-    // const response = await GlobalContext.callRemote('home', "hack", 'n00dles')
-    // ns.tprint("analyze hack:", response);
-
-    // await GlobalContext.callRemote('home', "hack", "n00dles")
-    // ns.tprint("done hacking n00dles");
+    console.log("All modules initialized.");
 
     await new Promise(resolve => {
         GlobalContext.setInterval(async () => {
-            const response = await GlobalContext.callRemote('home', "ls", 'home')
-            ns.print("Files on home:", response);
+            const response = await GlobalContext.callRemote('home', "ls", 'home');
             if (response.some(f => f === 'reset.ts')) {
-                ns.toast('Resetting script...', 'info', 5000);
                 // delete reset file
                 await GlobalContext.callRemote('home', "rm", 'reset.ts', 'home')
                 // restart the script
-                await GlobalContext.callRemote('home', "exec", 'index.ts', 'home')
+                ns.exec('index.ts', 'home', {}, 'restart');
 
                 GlobalContext.kill();
                 resolve(true);

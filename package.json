@@ -3,7 +3,7 @@
   "version": "2.0.0",
   "type": "module",
   "scripts": {
-    "restart": "touch src/reset.ts"
+    "restart": "touch src/reset.ts && sleep 1 && rm src/reset.ts"
   },
   "author": "hydroflame, Hoekstraa, based on work by SlyCedix",
   "devDependencies": {

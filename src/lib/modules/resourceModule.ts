@@ -5,16 +5,10 @@ export class ResourceModule extends BaseModule {
 
     staticlyBlockedRam = /* default ram cost for new script */ 1.6 + /* execution cost of low level commands */ 1
     nodes: Node[] = []
-    user: UserStats = new UserStats();
-
     blockedFunds = 0
 
-    constructor() {
-        super()
-        this.buildNodes()
-    }
-
-    async update() {
+    async init() {
+        await this.buildNodes();
     }
 
     get funds() {
@@ -54,6 +48,7 @@ export class ResourceModule extends BaseModule {
 
     private async buildNodes() {
         const nodes = await this.searchNodes('home');
+        this.ns.tprint("Discovered nodes:", nodes);
         nodes.forEach(n => {
             if (!this.getNode(n)) {
                 this.nodes.push(new Node(n));
@@ -74,11 +69,6 @@ export class UserStats extends BaseModule {
     static registerModule = false;
 
     player?: Player;
-
-    constructor() {
-        super();
-        this.update();
-    }
 
     async update() {
         this.player = await this.callRemote('home', 'getPlayer');
@@ -106,7 +96,6 @@ export class Node extends BaseModule {
     }
 
     async init() {
-        this.ns.tprint("Initializing Node:", this.id)
         this.ns.hasRootAccess(this.id);
 
         this.baseSecurity = await this.callRemote('home', 'getServerBaseSecurityLevel', this.id);
