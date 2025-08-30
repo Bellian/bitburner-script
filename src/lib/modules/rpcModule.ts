@@ -1,6 +1,7 @@
 import { NS, ScriptArg } from "@ns";
 import { BaseModule, GlobalContext } from "../globalContext";
 import { ResourceModule } from "./resourceModule";
+import { padString } from "../helper";
 
 interface RPCRequest {
     args: ScriptArg[];
@@ -40,7 +41,7 @@ export class RPCModule extends BaseModule {
 
     listNodes() {
         this.gi.getModule(ResourceModule).nodes.forEach(n => {
-            this.gi.ns.tprint(`Node ${n.id}, Free RAM: ${n.getFreeRam()}/${n.persistentData.maxRam}, Funds: ${n.moneyAvailable}/${n.persistentData.maxMoney}, Hackable: ${n.isHackable}`);
+            this.gi.ns.tprint(`Node ${padString(n.id, 20)}, Free RAM: ${padString((n.getFreeRam() / n.maxRam).toFixed(2), 6)}, Funds: ${padString((n.moneyAvailable / n.maxMoney).toFixed(2), 6)}, Hackable: ${n.isHackable}`);
         });
     }
 

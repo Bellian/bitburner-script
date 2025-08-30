@@ -1,5 +1,9 @@
 import { NS } from "@ns";
 
+export function padString(input: string, length: number): string {
+    return input.padEnd(length);
+}
+
 export type Deferred<T> = {
     promise: Promise<T>;
     resolve: (value: T | PromiseLike<T>) => void;

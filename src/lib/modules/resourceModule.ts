@@ -212,24 +212,24 @@ export class Node extends BaseModule {
 
     persistentData!: {
         open: boolean;
-        baseSecurity: number;
-        growth: number;
-        maxRam: number;
-        initialSecurityLevel: number;
-        maxMoney: number;
-        minSecurity: number;
-        requiredHackingLevel: number;
-        usedRam: number;
-        nodeHasRootAccess: boolean;
-        numPorts: number;
     };
+    baseSecurity: number = 0;
+    growth: number = 0;
+    maxRam: number = 0;
+    initialSecurityLevel: number = 0;
+    maxMoney: number = 0;
+    minSecurity: number = 0;
+    requiredHackingLevel: number = 0;
+    usedRam: number = 0;
+    nodeHasRootAccess: boolean = false;
+    numPorts: number = 0;
 
     securityLevel: number = 0;
-    usedRam: number = 0;
     moneyAvailable: number = 0;
     blockedRam: number = 0;
     reservedRam: number = 0;
     sortOrder: number = 0;
+    hackingSuccessChance: number = 1;
 
     constructor(public id: string) {
         super();
@@ -243,63 +243,68 @@ export class Node extends BaseModule {
         if (!this.persistentData) {
             this.persistentData = {
                 open: false,
-                baseSecurity: await this.call('getServerBaseSecurityLevel', this.id),
-                growth: await this.call('getServerGrowth', this.id),
-                maxRam: await this.call('getServerMaxRam', this.id),
-                initialSecurityLevel: await this.call('getServerSecurityLevel', this.id),
-                maxMoney: await this.call('getServerMaxMoney', this.id),
-                minSecurity: await this.call('getServerMinSecurityLevel', this.id),
-                requiredHackingLevel: await this.call('getServerRequiredHackingLevel', this.id),
-                usedRam: await this.call('getServerUsedRam', this.id),
-                nodeHasRootAccess: await this.call('hasRootAccess', this.id),
-                numPorts: await this.call('getServerNumPortsRequired', this.id),
             };
             this.store();
         }
-        if (this.isHome) {
-            this.reservedRam = Math.max(Math.max(4, this.persistentData.maxRam * 0.1), 1024);
-        }
 
+        this.baseSecurity = await this.call('getServerBaseSecurityLevel', this.id);
+        this.growth = await this.call('getServerGrowth', this.id);
+        this.maxRam = await this.call('getServerMaxRam', this.id);
+        this.initialSecurityLevel = await this.call('getServerSecurityLevel', this.id);
+        this.maxMoney = await this.call('getServerMaxMoney', this.id);
+        this.minSecurity = await this.call('getServerMinSecurityLevel', this.id);
+        this.requiredHackingLevel = await this.call('getServerRequiredHackingLevel', this.id);
+        this.usedRam = await this.call('getServerUsedRam', this.id);
+        this.nodeHasRootAccess = await this.call('hasRootAccess', this.id);
+        this.numPorts = await this.call('getServerNumPortsRequired', this.id);
 
+        this.hackingSuccessChance = await this.callCached('hackAnalyzeChance', this.id);
         this.securityLevel = await this.call('getServerSecurityLevel', this.id);
         this.moneyAvailable = await this.call('getServerMoneyAvailable', this.id);
         this.usedRam = await this.call('getServerUsedRam', this.id);
 
-        this.sortOrder = this.persistentData.maxMoney / (this.persistentData.baseSecurity * this.persistentData.initialSecurityLevel);
+        this.sortOrder = (this.maxMoney * this.hackingSuccessChance) / (this.baseSecurity * this.initialSecurityLevel);
 
         // copy the caller script to all nodes
         if (!this.isHome) {
-            if (this.persistentData.nodeHasRootAccess) {
+            if (this.nodeHasRootAccess) {
                 await this.call('scp', this.gi.CALLERS.GENERIC, this.id, 'home');
             }
+        } else {
+            this.reservedRam = Math.min(Math.max(4, this.maxRam * 0.1), 1024);
         }
     }
 
     getFreeRam(withReserved: boolean = true) {
-        if (this.persistentData.nodeHasRootAccess) {
-            return this.persistentData.maxRam - this.usedRam - this.blockedRam - (withReserved ? this.reservedRam : 0);
+        if (this.nodeHasRootAccess) {
+            return this.maxRam - this.usedRam - this.blockedRam - (withReserved ? this.reservedRam : 0);
         }
         return 0;
     }
 
     async update() {
         // update all the dynamic values
+
+        this.securityLevel = await this.call('getServerSecurityLevel', this.id);
+        this.hackingSuccessChance = await this.callCached('hackAnalyzeChance', this.id);
         this.moneyAvailable = await this.call('getServerMoneyAvailable', this.id);
         this.usedRam = await this.call('getServerUsedRam', this.id);
         this.blockedRam = 0;
+
+        this.sortOrder = (this.maxMoney * this.hackingSuccessChance) / (this.baseSecurity * this.initialSecurityLevel);
 
         if (this.isExternal) {
             this.tryNuke()
         } else if (this.isPrivateServer) {
             // check for updating private server
-            const cost = await this.call('getPurchasedServerUpgradeCost', this.id, this.persistentData.maxRam * 2);
+            const cost = await this.call('getPurchasedServerUpgradeCost', this.id, this.maxRam * 2);
             if (cost < this.getModule(ResourceModule).availableFunds * this.getModule(ResourceModule).resourceScales.pservers) {
                 this.getModule(ResourceModule).blockFunds(cost);
-                const success = await this.call('upgradePurchasedServer', this.id, this.persistentData.maxRam * 2);
+                const success = await this.call('upgradePurchasedServer', this.id, this.maxRam * 2);
                 if (success) {
-                    this.persistentData.maxRam *= 2;
+                    this.maxRam *= 2;
                     this.store();
-                    this.ns.toast("Upgraded private server " + this.id + " to " + this.persistentData.maxRam + "GB RAM");
+                    this.ns.toast("Upgraded private server " + this.id + " to " + this.maxRam + "GB RAM");
                 }
             }
         } else if (this.isHome) {
@@ -308,7 +313,7 @@ export class Node extends BaseModule {
     }
 
     async tryNuke() {
-        if (this.persistentData.nodeHasRootAccess) {
+        if (this.nodeHasRootAccess) {
             return;
         }
         const open = await this.openPorts();
@@ -317,7 +322,7 @@ export class Node extends BaseModule {
         }
         const nuked = await this.call('nuke', this.id).catch(() => false);
         if (nuked) {
-            this.persistentData.nodeHasRootAccess = true;
+            this.nodeHasRootAccess = true;
             this.store();
             this.ns.toast(`Nuked server ${this.id}.`)
         }
@@ -331,7 +336,7 @@ export class Node extends BaseModule {
         if (this.persistentData.open) {
             return true;
         }
-        switch (this.persistentData.numPorts) {
+        switch (this.numPorts) {
             default:
                 return false;
             case 5:
@@ -371,10 +376,10 @@ export class Node extends BaseModule {
     }
 
     get isHackTarget() {
-        return this.persistentData.maxMoney > 0 && this.isExternal && this.persistentData.nodeHasRootAccess;
+        return this.maxMoney > 0 && this.isExternal && this.nodeHasRootAccess;
     }
     get isHackable() {
-        return this.persistentData.maxMoney > 0 && this.isExternal && this.persistentData.nodeHasRootAccess && (this.gi.getModule(ResourceModule)?.player?.player?.skills.hacking ?? 0) >= this.persistentData.requiredHackingLevel;
+        return this.maxMoney > 0 && this.isExternal && this.nodeHasRootAccess && (this.gi.getModule(ResourceModule)?.player?.player?.skills.hacking ?? 0) >= this.requiredHackingLevel;
     }
 
     get isPrivateServer() {
