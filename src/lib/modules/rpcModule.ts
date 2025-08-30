@@ -41,7 +41,16 @@ export class RPCModule extends BaseModule {
 
     listNodes() {
         this.gi.getModule(ResourceModule).nodes.forEach(n => {
-            this.gi.ns.tprint(`Node ${padString(n.id, 20)}, Free RAM: ${padString((n.getFreeRam() / n.maxRam).toFixed(2), 6)}, Funds: ${padString((n.moneyAvailable / n.maxMoney).toFixed(2), 6)}, Hackable: ${n.isHackable}`);
+            let string = ''
+            string += `Node ${padString(n.id, 20)}`;
+            const freeRam = n.getFreeRam();
+            const money = n.maxMoney ? (n.moneyAvailable || 0) / n.maxMoney : 0;
+            if (n.isHackable) {
+                string += ` - Free RAM: ${padString(freeRam.toFixed(0), 7)}, Funds: ${padString(money.toFixed(2), 6)}`;
+            } else if (n.isExecutable) {
+                string += ` - Free RAM: ${padString(freeRam.toFixed(0), 7)}`;
+            }
+            this.gi.ns.tprint(string);
         });
     }
 

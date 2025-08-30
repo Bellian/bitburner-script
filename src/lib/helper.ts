@@ -44,7 +44,8 @@ export interface Command {
     args: any[];
     deferred: Deferred<any>
     tries: number;
-    threaded: boolean
+    threaded: boolean;
+    sent: boolean;
 }
 
 export interface ResourceSchedule {

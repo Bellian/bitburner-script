@@ -53,59 +53,60 @@ export class GlobalContext {
         var max = this.commandQueue.length;
         for (let i = 0; i < max; i++) {
             count++;
-            let { func, threads, args, deferred, tries, threaded } = this.commandQueue.shift()!;
-            if (tries > time) {
+            const command = this.commandQueue[i]!;
+            if (command.sent || command.tries > time) {
                 continue;
             }
-            // console.log(`Processing command: ${func} on ${executor}`);
-            const cost = this.ns.getFunctionRamCost(func) + 1.6;
+            const cost = this.ns.getFunctionRamCost(command.func) + 1.6;
             let node: Node | undefined;
 
-            node = (this.modules?.ResourceModule as ResourceModule)?.getNodeWithFreeRam(cost, threaded, threaded);
+            node = (this.modules?.ResourceModule as ResourceModule)?.getNodeWithFreeRam(cost, command.threaded, command.threaded);
             if ((this.modules?.ResourceModule as ResourceModule)?.nodesLoaded !== true) {
                 // if resourcemodule is not there bind dummy node
                 node = this.dummyHomeNode;
             }
 
-            if (!node || cost > node.getFreeRam(threaded)) {
-                this.commandQueue.push({ func, threads, args, deferred, tries: time + 100, threaded });
+            if (!node || cost > node.getFreeRam(command.threaded)) {
+                command.tries += 100;
                 continue;
             }
-            if (threaded) {
-                const nodeFreeRam = node.getFreeRam(threaded);
+            if (command.threaded) {
+                const nodeFreeRam = node.getFreeRam(command.threaded);
                 const threadsCanRun = Math.floor(nodeFreeRam / cost);
                 if (threadsCanRun === 0) {
                     // can not run this command
-                    this.commandQueue.push({ func, threads, args, deferred, tries, threaded });
                     continue;
                 }
-                else if (threadsCanRun < threads) {
+                else if (threadsCanRun < command.threads) {
                     // split the request
                     const newDeferred = createDeferred();
-                    newDeferred.reject = deferred.reject
-                    newDeferred.resolve = deferred.resolve
-                    deferred.resolve = () => { }
-                    // console.log(`Splitting request: ${func} ${threads} into ${threadsCanRun} and ${threads - threadsCanRun} threads`);
-                    this.commandQueue.push({ func, threads: threads - threadsCanRun, args, deferred: newDeferred, tries, threaded });
+                    newDeferred.reject = command.deferred.reject
+                    newDeferred.resolve = command.deferred.resolve
+                    command.deferred.resolve = () => { }
+                    this.commandQueue.push({ func: command.func, threads: command.threads - threadsCanRun, args: command.args, deferred: newDeferred, tries: command.tries, threaded: command.threaded, sent: false });
                     max++;
-                    threads = threadsCanRun;
+                    command.threads = threadsCanRun;
                 }
 
             }
 
-            node.blockedRam += cost * threads;
+            node.blockedRam += cost * command.threads;
             const mid = this.messageid++;
             const port = Math.floor(mid / 45) % 65530 + 5;
             try {
-                const pid = this.ns.exec(this.CALLERS.GENERIC, node.id, { temporary: true, threads }, JSON.stringify({ args: JSON.stringify(args), func, cost, port, mid, threads }));
-                this.requests.set(mid, [deferred.resolve, deferred.reject, cost, node, port, pid, { func, threads, args, deferred, tries: tries, threaded }]);
+                const pid = this.ns.exec(
+                    this.CALLERS.GENERIC, node.id, { temporary: true, threads: command.threads },
+                    JSON.stringify({ args: JSON.stringify(command.args), func: command.func, cost, port, mid, threads: command.threads }) // param
+                );
+                this.requests.set(mid, [command.deferred.resolve, command.deferred.reject, cost, node, port, pid, command]);
+                command.sent = true;
             } catch (e) {
-                node.blockedRam -= cost * threads;
-                deferred.reject(e);
+                node.blockedRam -= cost * command.threads;
+                command.deferred.reject(e);
             }
-
-            // console.log(`Blocked RAM: ${cost} on ${node.id}`);
         }
+        // remove all sent commands
+        this.commandQueue = this.commandQueue.filter(cmd => !cmd.sent);
     }
     messageLoopStarted = false;
     startMessageLoop() {

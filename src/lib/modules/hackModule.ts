@@ -12,7 +12,6 @@ export class HackModule extends BaseModule {
     async update() {
         const resourceModule = this.getModule(ResourceModule);
         const hackableNodes = resourceModule.getHackableNodes();
-        // console.log(`Found ${hackableNodes.length} hackable nodes`, hackableNodes.map(n => n.id).join(', '));
         for (const node of hackableNodes) {
             // check if node already active!
             if (!this.resources.has(node.id)) {
@@ -31,8 +30,6 @@ export class HackModule extends BaseModule {
 
         const currentMoney = node.moneyAvailable / node.maxMoney;
         const missingSecurity = (node.securityLevel - node.minSecurity);
-
-        // console.log(`Running node ${node.id}, currentMoney: ${currentMoney.toFixed(2)}, missingSecurity: ${missingSecurity.toFixed(0)}`);
 
         if (missingSecurity > 10) {
             // we do weakening

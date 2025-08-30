@@ -29,8 +29,8 @@ export class ResourceModule extends BaseModule {
         promote('resource', this)
         promote('gi', this.gi)
 
-        this.nodes.push(await Node.create('home'));
         this.player = await PlayerStats.create();
+        await Node.create('home');
         this.nodesLoaded = true;
 
         this.gi.setTimeout(() => {
@@ -123,9 +123,7 @@ export class ResourceModule extends BaseModule {
 
     private async buildNodes() {
         let { nodes, neighbors } = await this.searchNodes('home');
-        this.nodes.push(
-            ... await Promise.all(nodes.filter(n => !this.getNode(n)).map(n => Node.create(n)))
-        )
+        nodes.filter(n => !this.getNode(n)).map(n => Node.create(n));
         this.neighbors = neighbors;
     }
 
@@ -201,6 +199,10 @@ export class PlayerStats extends BaseModule {
 
     player?: Player;
 
+    async init() {
+        await this.update();
+    }
+
     async update() {
         this.player = await this.call('getPlayer');
     }
@@ -239,6 +241,9 @@ export class Node extends BaseModule {
     }
 
     async init() {
+        const interval = this.gi.setInterval(() => {
+            console.warn(`Node ${this.id} not initialized after 1s, something went wrong.`);
+        }, 1000);
         this.persistentData = this.gi.getPersistentData(`resourceModule_${this.id}`);
         if (!this.persistentData) {
             this.persistentData = {
@@ -273,6 +278,11 @@ export class Node extends BaseModule {
         } else {
             this.reservedRam = Math.min(Math.max(4, this.maxRam * 0.1), 1024);
         }
+
+        this.gi.setTimeout(() => {
+            this.gi.getModule(ResourceModule).nodes.push(this);
+        }, 10)
+        clearInterval(interval);
     }
 
     getFreeRam(withReserved: boolean = true) {
@@ -373,6 +383,10 @@ export class Node extends BaseModule {
 
     get isExternal() {
         return this.id !== 'home' && !this.isPrivateServer;
+    }
+
+    get isExecutable() {
+        return this.maxRam > 0 && this.nodeHasRootAccess;
     }
 
     get isHackTarget() {
