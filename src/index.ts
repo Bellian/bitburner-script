@@ -3,32 +3,40 @@ import { GlobalContext } from "./lib/globalContext";
 import { ResourceModule } from "./lib/modules/resourceModule";
 import { HacknetModule } from "./lib/modules/hacknetModule";
 import { delay } from "./lib/helper";
+import { HackModule } from "./lib/modules/hackModule";
+import { RPCModule } from "./lib/modules/rpcModule";
 
 export async function main(ns: NS): Promise<void> {
-    if (ns.args && ns.args[0] === 'restart') {
-        await delay(1000);
+    if (ns.args[0] && ns.args[0] === 'rpc') {
+        await RPCModule.handleCLI(ns);
+        return;
     }
-    GlobalContext.ns = ns;
+    await delay(1000);
+    const gi = GlobalContext.createGlobalContext(ns);
+    gi.loadPersistentData();
 
-    // new ResourceModule();
-    new HacknetModule();
+    await ResourceModule.create();
+    await HacknetModule.create();
+    await HackModule.create();
 
-    // init all modules
-    await GlobalContext.doInit();
+    await RPCModule.create();
 
     console.log("All modules initialized.");
+    if (ns.args && ns.args[0] === 'restart') {
+        ns.tprint("Restart complete.");
+    }
 
     await new Promise(resolve => {
-        GlobalContext.setInterval(async () => {
-            const response = await GlobalContext.callRemote('home', "ls", 'home');
+        gi.setInterval(async () => {
+            const response = await gi.call("ls", 'home');
             if (response.some(f => f === 'reset.ts')) {
                 // delete reset file
-                await GlobalContext.callRemote('home', "rm", 'reset.ts', 'home')
+                await gi.call("rm", 'reset.ts', 'home')
                 // restart the script
                 ns.exec('index.ts', 'home', {}, 'restart');
 
-                GlobalContext.kill();
                 resolve(true);
+                ns.tprint("Restarting...");
             }
         }, 1000);
     }); // run for 1 hour
