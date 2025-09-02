@@ -1,5 +1,10 @@
 import { NS } from "@ns";
 
+export const win = eval("win" + "dow") as Window;
+export const doc = eval("docu" + "ment") as Document;
+export const React = win.React as ReactType;
+export const ReactDOM = win.ReactDOM;
+
 export function padString(input: string, length: number): string {
     return input.padEnd(length);
 }
@@ -25,6 +30,32 @@ export function delay(ms: number): Promise<void> {
     setTimeout(() => d.resolve(), ms);
     return d.promise;
 }
+
+export function promote(name: string, val: any) {
+    (self as unknown as any)[name] = val
+}
+
+export enum COLORS {
+    BACKGROUND = '#000000ff',
+    FOREGROUND = 'rgb(250, 255, 223)',
+    WINDOW_HEADER = 'rgb(136, 136, 136)',
+    BORDER = '#444444',
+    GREEN = 'rgb(0, 204, 0)',
+}
+
+//===============================================================================================
+//
+// OVERRIDES
+//
+//===============================================================================================
+
+(Map.prototype as any).toJSON = function () {
+    const obj: any = {};
+    this.forEach((value, key) => {
+        obj[key] = value;
+    });
+    return obj;
+};
 
 //===============================================================================================
 //

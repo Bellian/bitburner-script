@@ -5,6 +5,8 @@ import { HacknetModule } from "./lib/modules/hacknetModule";
 import { delay } from "./lib/helper";
 import { HackModule } from "./lib/modules/hackModule";
 import { RPCModule } from "./lib/modules/rpcModule";
+import { main as GUIMain } from "./lib/modules/guiModule";
+import { DomInteractionModule } from "./lib/modules/domInteractionModule";
 
 export async function main(ns: NS): Promise<void> {
     if (ns.args[0] && ns.args[0] === 'rpc') {
@@ -25,6 +27,8 @@ export async function main(ns: NS): Promise<void> {
     if (ns.args && ns.args[0] === 'restart') {
         ns.tprint("Restart complete.");
     }
+
+    GUIMain(ns);
 
     await new Promise(resolve => {
         gi.setInterval(async () => {

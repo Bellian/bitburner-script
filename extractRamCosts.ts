@@ -4,57 +4,14 @@ const filePath = 'NetscriptDefinitions.d.ts';
 const content = fs.readFileSync(filePath, 'utf-8');
 
 const lines = content.split('\n');
-const functions = {};
-const stack: string[] = [];
 
-let i = 0;
-while (i < lines.length) {
-    const line = lines[i].trim();
+const allFunctions = ["getOwnedAugmentations", "c", "getOwnedSourceFiles", "getAugmentationFactions", "getAugmentationsFromFaction", "getAugmentationPrereq", "getAugmentationBasePrice", "getAugmentationPrice", "getAugmentationRepReq", "getAugmentationStats", "purchaseAugmentation", "softReset", "installAugmentations", "goToLocation", "universityCourse", "gymWorkout", "travelToCity", "purchaseTor", "purchaseProgram", "getCurrentServer", "cat", "connect", "manualHack", "installBackdoor", "isFocused", "setFocus", "hospitalize", "isBusy", "stopAction", "upgradeHomeCores", "getUpgradeHomeCoresCost", "upgradeHomeRam", "getUpgradeHomeRamCost", "getCompanyPositions", "getCompanyPositionInfo", "workForCompany", "applyToCompany", "quitJob", "getCompanyRep", "getCompanyFavor", "getCompanyFavorGain", "getFactionInviteRequirements", "getFactionEnemies", "checkFactionInvitations", "joinFaction", "workForFaction", "getFactionWorkTypes", "getFactionRep", "getFactionFavor", "getFactionFavorGain", "donateToFaction", "createProgram", "commitCrime", "getCrimeChance", "getCrimeStats", "getDarkwebPrograms", "getDarkwebProgramCost", "b1tflum3", "destroyW0r1dD43m0n", "getCurrentWork", "getSaveData", "exportGame", "exportGameBonus", "createGang", "inGang", "getMemberNames", "renameMember", "getGangInformation", "getOtherGangInformation", "getMemberInformation", "canRecruitMember", "getRecruitsAvailable", "respectForNextRecruit", "recruitMember", "getTaskNames", "setMemberTask", "getTaskStats", "getEquipmentNames", "getEquipmentCost", "getEquipmentType", "getEquipmentStats", "purchaseEquipment", "ascendMember", "getAscensionResult", "getInstallResult", "setTerritoryWarfare", "getChanceToWinClash", "getBonusTime", "nextUpdate", "makeMove", "passTurn", "opponentNextTurn", "getBoardState", "getMoveHistory", "getCurrentPlayer", "getGameState", "getOpponent", "resetBoardState", "getValidMoves", "getChains", "getLiberties", "getControlledEmptyNodes", "getStats", "resetStats", "setTestingBoardState", "highlightPoint", "clearPointHighlight", "clearAllPointHighlights", "getCheatSuccessChance", "getCheatCount", "removeRouter", "playTwoMoves", "repairOfflineNode", "destroyNode", "inBladeburner", "getContractNames", "getOperationNames", "getBlackOpNames", "getNextBlackOp", "getBlackOpRank", "getGeneralActionNames", "getSkillNames", "startAction", "stopBladeburnerAction", "getCurrentAction", "getActionTime", "getActionCurrentTime", "getActionEstimatedSuccessChance", "getActionRepGain", "getActionCountRemaining", "getActionMaxLevel", "getActionCurrentLevel", "getActionAutolevel", "getActionSuccesses", "setActionAutolevel", "setActionLevel", "getRank", "getSkillPoints", "getSkillLevel", "getSkillUpgradeCost", "upgradeSkill", "getTeamSize", "setTeamSize", "getCityEstimatedPopulation", "getCityCommunities", "getCityChaos", "getCity", "switchCity", "getStamina", "joinBladeburnerFaction", "joinBladeburnerDivision", "attempt", "getContractType", "getData", "getContract", "getDescription", "getNumTriesRemaining", "createDummyContract", "getContractTypes", "getNumSleeves", "setToIdle", "setToShockRecovery", "setToSynchronize", "setToCommitCrime", "setToUniversityCourse", "travel", "setToCompanyWork", "setToFactionWork", "setToGymWorkout", "getTask", "getSleeve", "getSleeveAugmentations", "getSleevePurchasableAugs", "purchaseSleeveAug", "getSleeveAugmentationPrice", "getSleeveAugmentationRepReq", "setToBladeburnerAction", "getUpgradeWarehouseCost", "hasWarehouse", "getWarehouse", "getMaterial", "getProduct", "purchaseWarehouse", "upgradeWarehouse", "sellMaterial", "sellProduct", "discontinueProduct", "setSmartSupply", "setSmartSupplyOption", "buyMaterial", "bulkPurchase", "makeProduct", "limitProductProduction", "exportMaterial", "cancelExportMaterial", "limitMaterialProduction", "setMaterialMarketTA1", "setMaterialMarketTA2", "setProductMarketTA1", "setProductMarketTA2", "getHireAdVertCost", "getHireAdVertCount", "getResearchCost", "hasResearched", "getOfficeSizeUpgradeCost", "setAutoJobAssignment", "hireEmployee", "upgradeOfficeSize", "throwParty", "buyTea", "hireAdVert", "research", "getOffice", "hasCorporation", "canCreateCorporation", "createCorporation", "getConstants", "getIndustryData", "getMaterialData", "expandIndustry", "expandCity", "purchaseUnlock", "levelUpgrade", "issueDividends", "issueNewShares", "getDivision", "getCorporation", "hasUnlock", "getUnlockCost", "getUpgradeLevel", "getUpgradeLevelCost", "getInvestmentOffer", "acceptInvestmentOffer", "goPublic", "sellShares", "buyBackShares", "bribe", "sellDivision", "giftWidth", "giftHeight", "chargeFragment", "fragmentDefinitions", "activeFragments", "clearGift", "canPlaceFragment", "placeFragment", "getFragment", "removeFragment", "acceptGift", "getPossibleLocations", "getInfiltration", "openTail", "renderTail", "moveTail", "resizeTail", "closeTail", "setTailTitle", "setTailFontSize", "windowSize", "getTheme", "getStyles", "setTheme", "setStyles", "resetTheme", "resetStyles", "getGameInfo", "clearTerminal", "mockServer", "mockPlayer", "mockPerson", "calculateFavorToRep", "calculateRepToFavor", "repFromDonation", "donationForRep", "calculateSkill", "calculateExp", "hackChance", "hackExp", "hackPercent", "growPercent", "growThreads", "growAmount", "hackTime", "growTime", "weakenTime", "moneyGainRate", "levelUpgradeCost", "ramUpgradeCost", "coreUpgradeCost", "hacknetNodeCost", "constants", "hashGainRate", "cacheUpgradeCost", "hashUpgradeCost", "hacknetServerCost", "wantedPenalty", "respectGain", "wantedLevelGain", "moneyGain", "ascensionPointsGain", "ascensionMultiplier", "crimeSuccessChance", "crimeGains", "gymGains", "universityGains", "factionGains", "companyGains", "skillMaxUpgradeCount", "hasWSEAccount", "hasTIXAPIAccess", "has4SData", "has4SDataTIXAPI", "getSymbols", "getPrice", "getOrganization", "getAskPrice", "getBidPrice", "getPosition", "getMaxShares", "getPurchaseCost", "getSaleGain", "buyStock", "sellStock", "buyShort", "sellShort", "placeOrder", "cancelOrder", "getOrders", "getVolatility", "getForecast", "purchase4SMarketData", "purchase4SMarketDataTixApi", "purchaseWseAccount", "purchaseTixApi", "getAugmentationGraftPrice", "getAugmentationGraftTime", "getGraftableAugmentations", "graftAugmentation", "waitForOngoingGrafting", "numNodes", "maxNumNodes", "purchaseNode", "getPurchaseNodeCost", "getNodeStats", "upgradeLevel", "upgradeRam", "upgradeCore", "upgradeCache", "getLevelUpgradeCost", "getRamUpgradeCost", "getCoreUpgradeCost", "getCacheUpgradeCost", "numHashes", "hashCapacity", "hashCost", "spendHashes", "getHashUpgrades", "getHashUpgradeLevel", "getStudyMult", "getTrainingMult", "sprintf", "vsprintf", "scan", "hasTorRouter", "hack", "hackAnalyzeThreads", "hackAnalyze", "hackAnalyzeSecurity", "hackAnalyzeChance", "sleep", "asleep", "grow", "growthAnalyze", "growthAnalyzeSecurity", "weaken", "weakenAnalyze", "share", "getSharePower", "print", "printf", "tprint", "tprintf", "clearLog", "disableLog", "enableLog", "isLogEnabled", "getScriptLogs", "tail", "setTitle", "nuke", "brutessh", "ftpcrack", "relaysmtp", "httpworm", "sqlinject", "run", "exec", "spawn", "self", "kill", "killall", "exit", "scp", "ls", "getRecentScripts", "ps", "hasRootAccess", "getHostname", "getHackingLevel", "getHackingMultipliers", "getHacknetMultipliers", "getBitNodeMultipliers", "getServer", "getServerMoneyAvailable", "getServerSecurityLevel", "getServerBaseSecurityLevel", "getServerMinSecurityLevel", "getServerRequiredHackingLevel", "getServerMaxMoney", "getServerGrowth", "getServerNumPortsRequired", "getServerMaxRam", "getServerUsedRam", "serverExists", "fileExists", "isRunning", "getPurchasedServerLimit", "getPurchasedServerMaxRam", "getPurchasedServerCost", "purchaseServer", "getPurchasedServerUpgradeCost", "upgradePurchasedServer", "renamePurchasedServer", "deleteServer", "getPurchasedServers", "writePort", "write", "tryWritePort", "nextPortWrite", "readPort", "read", "peek", "clear", "clearPort", "getPortHandle", "rm", "scriptRunning", "scriptKill", "getScriptName", "getScriptRam", "getRunningScript", "ramOverride", "getHackTime", "getGrowTime", "getWeakenTime", "getTotalScriptIncome", "getScriptIncome", "getTotalScriptExpGain", "getScriptExpGain", "formatNumber", "formatRam", "formatPercent", "nFormat", "tFormat", "getTimeSinceLastAug", "alert", "toast", "prompt", "wget", "getFavorToDonate", "getPlayer", "getMoneySources", "atExit", "mv", "getResetInfo", "getFunctionRamCost", "tprintRaw", "printRaw", "flags", "break", "openDevMenu", "exploit", "bypass", "alterReality", "rainbow"];
 
-    if (!line.startsWith('*') && !line.startsWith('/')) {
-        const interfaceMatch = line.match(/(\w+)(\s=)?(:)?\s\{$/);
-        if (interfaceMatch) {
-            console.log('+', interfaceMatch[1])
-            if (interfaceMatch[1] != 'NS') {
-                stack.push(interfaceMatch[1])
-            }
-        }
-
-        if (line.startsWith('}') || line.endsWith('};')) {
-            console.log('-', stack.pop())
-        }
+allFunctions.forEach(fnName => {
+    const foundInDefFile = lines.find(line => line.includes(`function ${fnName}(`));
+    if (foundInDefFile) {
+        console.log('found undocumented function:', fnName);
+    } else {
+        console.log('function in definition:', fnName);
     }
-
-
-    if (line.includes('RAM cost:')) {
-        const costMatch = line.match(/RAM cost:\s*([\d.]+)/);
-        if (costMatch) {
-            const cost = +costMatch[1];
-            // Find the next function signature
-            let j = i + 1;
-            while (j < lines.length) {
-                const line = lines[j].trim();
-                if (line !== '*/') {
-                    j++;
-                    continue
-                }
-                const funcLine = lines[j + 1].trim();
-                const nameMatch = funcLine.match(/(\w+)\s*\(/);
-                if (nameMatch) {
-                    let name = nameMatch[1];
-                    if (stack.length > 0) {
-                        name = stack.join('.') + '.' + name;
-                    }
-                    functions[name] = cost;
-                    console.log(name)
-                }
-                break;
-            }
-        }
-    }
-    i++;
-}
-
-const json = JSON.stringify(functions, null, 2);
-fs.writeFileSync('ramCosts2.json', json);
-console.log('Extracted', Object.keys(functions).length, 'functions');
+});

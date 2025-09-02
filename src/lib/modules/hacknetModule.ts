@@ -1,6 +1,7 @@
 import { HacknetMultipliers } from "@ns";
 import { BaseModule, GlobalContext } from "../globalContext";
 import { ResourceModule } from "./resourceModule";
+import { promote } from "../helper";
 
 export class HacknetModule extends BaseModule {
     static timeout = 10000; // all 10 seconds
@@ -71,6 +72,7 @@ export class HacknetModule extends BaseModule {
     }
 
     async init() {
+        promote('__hacknet', this)
         this.multipliers = await this.call('getHacknetMultipliers')
         this.numNodes = await this.call('hacknet.numNodes')
     }

@@ -97,16 +97,16 @@ CLI Commands:
 
     static listBuy(ns: NS) {
         ns.tprint(`buy Commands:
-    buy BruteSSH.exe
-    buy FTPCrack.exe
-    buy relaySMTP.exe
-    buy HTTPWorm.exe
-    buy SQLInject.exe
-    buy ServerProfiler.exe
-    buy DeepscanV1.exe
-    buy DeepscanV2.exe
-    buy AutoLink.exe
-    buy Formulas.exe
+    buy BruteSSH.exe;
+    buy FTPCrack.exe;
+    buy relaySMTP.exe;
+    buy HTTPWorm.exe;
+    buy SQLInject.exe;
+    buy ServerProfiler.exe;
+    buy DeepscanV1.exe;
+    buy DeepscanV2.exe;
+    buy AutoLink.exe;
+    buy Formulas.exe;
                 `);
     }
 }

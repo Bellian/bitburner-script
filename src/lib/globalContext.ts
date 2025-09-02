@@ -37,7 +37,7 @@ export class GlobalContext {
     callThreaded<T extends keyof NSFunctionNames, S extends NSFunctionNames[T]>(func: T, threads: number, threaded = true, ...args: Parameters<S>): Promise<ReturnType<S>> {
         this.startMessageLoop();
         const deferred = createDeferred();
-        this.commandQueue.push({ func, threads, args, deferred, tries: 0, threaded });
+        this.commandQueue.push({ func, threads, args, deferred, tries: 0, threaded, sent: false });
         return deferred.promise as any
     }
 
@@ -47,7 +47,7 @@ export class GlobalContext {
         blockedRam: 0,
     } as Node;
 
-    async processCommandQueue() {
+    processCommandQueue() {
         var count = 0;
         const time = Date.now();
         var max = this.commandQueue.length;
@@ -118,11 +118,16 @@ export class GlobalContext {
         this.setInterval(() => {
             this.callCache.clear();
         }, 30000)
+        const ports = new Set<number>();
 
-        this.setInterval(() => {
+        const interval = setInterval(() => {
+            this.handleEvents();
             this.processCommandQueue();
             // collect all ports of running requests
-            const ports = Array.from(this.requests.values()).map(([_, __, ___, ____, port]) => port);
+            for (let val of this.requests.values()) {
+                ports.add(val[4]);
+            }
+
             for (const port of ports) {
                 while (true) {
                     // console.log(this.getFreeRam());
@@ -133,7 +138,7 @@ export class GlobalContext {
                     const { mid, data, error } = message
 
                     if (!mid || !this.requests.has(mid)) {
-                        console.error("No matching request found for message:", mid);
+                        // console.error("No matching request found for message:", mid);
                         continue;
                     }
                     const [resolve, reject, cost, node, _, pid, { func, threads, args, deferred, tries, threaded }] = this.requests.get(mid)!
@@ -148,10 +153,12 @@ export class GlobalContext {
                     resolve(data);
                 }
             }
-        }, 3)
+            ports.clear();
+        }, 2);
+        this.intervals.push(interval);
     }
 
-    kill() {
+    async kill() {
         this.reset();
     }
 
@@ -159,11 +166,64 @@ export class GlobalContext {
         console.log("Resetting GlobalContext");
         this.intervals.forEach(interval => clearInterval(interval));
         this.timeouts.forEach(timeout => clearTimeout(timeout));
+
+        // kill all running requests
+        // this.requests.forEach(([_, reject, cost, node, __, pid, command]) => {
+        //     this.ns.kill(pid);
+        // });
     }
 
-    setInterval(callback: () => void, delay: number) {
-        const interval = setInterval(callback, delay);
-        this.intervals.push(interval);
+    events: { id: number, callback: () => Promise<void> | void, interval?: number, when: number, running: boolean }[] = [];
+    private nextEventId = 0;
+
+    throttle = 1;
+
+    handleEvents() {
+        const now = Date.now();
+        let done = false;
+        this.throttle = this.throttle * 0.999 + 0.001 * (1 + (this.commandQueue.length / 100));
+        for (const event of this.events) {
+            if (!event.running && event.when <= now) {
+                event.running = true;
+                const result = event.callback()
+                if (event.interval === undefined) {
+                    // timeouts are just done now.
+                    event.when = 0;
+                    done = true;
+                    continue;
+                } else {
+                    // intervals will be awaited and repeated.
+                    if (result instanceof Promise) {
+                        result.catch((e) => {
+                            console.error("Error in event callback:", e);
+                            return Promise.resolve();
+                        }).finally(() => {
+                            event.when = Date.now() + (event.interval! * this.throttle);
+                            event.running = false;
+                        })
+                    } else {
+                        event.when = Date.now() + (event.interval! * this.throttle);
+                        event.running = false;
+                    }
+                }
+            }
+        }
+        // if a event has ended remove it from the list
+        if (done) {
+            this.events = this.events.filter(e => e.when === 0);
+        }
+    }
+
+    setInterval(callback: () => void, timeout: number) {
+        const id = this.nextEventId++;
+        this.events.push({ id, callback, interval: timeout, when: Date.now() + timeout, running: false });
+        return id;
+        // const interval = setInterval(callback, timeout);
+        // this.intervals.push(interval);
+        // return interval;
+    }
+    clearInterval(id: number) {
+        this.events = this.events.filter(e => e.id !== id);
     }
 
     setTimeout(callback: () => void, delay: number) {
@@ -172,6 +232,7 @@ export class GlobalContext {
             this.timeouts = this.timeouts.filter(t => t !== timeout);
         }, delay);
         this.timeouts.push(timeout);
+        return timeout;
     }
 
     getModule<T extends typeof BaseModule>(type: T): InstanceType<T> {
@@ -280,15 +341,15 @@ export class BaseModule {
             this.gi.modules[this.constructor.name] = this;
         }
         if ((<typeof BaseModule>this.constructor).doesUpdate) {
-            this.gi.setInterval(() => {
-                this.update().catch((e) => {
-                    this.ns.tprint("Error updating module: ", (e as Error).message);
+            this.gi.setInterval(async () => {
+                await this.update().catch((e) => {
+                    this.ns.tprint("Error updating module " + this.constructor.name + ": ", (e as Error).message);
                     this.ns.tprint((e as Error).stack);
                     return Promise.resolve();
                 });
             }, (<typeof BaseModule>this.constructor).timeout);
         }
-        this.update().catch((e) => {
+        await this.update().catch((e) => {
             this.ns.tprint("Error updating module: ", (e as Error).message);
             this.ns.tprint((e as Error).stack);
             return Promise.resolve();

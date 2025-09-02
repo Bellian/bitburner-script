@@ -1,13 +1,9 @@
-import { Player } from "@ns";
+import { MoneySources, Player, ResetInfo } from "@ns";
 import { BaseModule } from "../globalContext";
-import { HackingParams, NSFunctionNames, ResourceSchedule } from "../helper";
+import { HackingParams, NSFunctionNames, ResourceSchedule, delay, promote, win } from "../helper";
 
 
 const PURCHASE_SERVER_PREFIX = 'pserv-'
-
-function promote(name: string, val: any) {
-    (self as unknown as any)[name] = val
-}
 
 export class ResourceModule extends BaseModule {
 
@@ -18,25 +14,56 @@ export class ResourceModule extends BaseModule {
     nodesLoaded = false;
     player!: PlayerStats;
     schedules: ResourceSchedule[] = [];
+    memoryPools: Map<string, MemoryPool> = new Map();
 
     resourceScales = {
-        sHacknet: 0.5,
-        pservers: 0.8
+        sHacknet: 0,
+        pservers: 0,
     }
     neighbors!: Map<string, string[]>;
+    resetInfo!: ResetInfo;
+
+    persistentData: {
+        lastReset: number,
+        hasThorAccess: boolean
+    } | undefined;
+    moneySources!: MoneySources;
 
     async init() {
-        promote('resource', this)
-        promote('gi', this.gi)
+        promote('__resource', this)
+        promote('__gi', this.gi)
+
+        this.persistentData = this.gi.getPersistentData(`resourceModule`);
+        this.resetInfo = await this.call('getResetInfo');
+        this.moneySources = await this.call('getMoneySources');
+
+        if (!this.persistentData || !this.persistentData.lastReset) {
+            this.persistentData = {
+                lastReset: Math.max(this.resetInfo.lastAugReset ?? 0, this.resetInfo.lastNodeReset ?? 0),
+                hasThorAccess: false
+            };
+            this.gi.storePersistentData(`resourceModule`, this.persistentData);
+            this.gi.savePersistentData();
+        } else {
+            if (this.persistentData.lastReset !== Math.max(this.resetInfo.lastAugReset ?? 0, this.resetInfo.lastNodeReset ?? 0)) {
+                // a reset happened! reset the persistent data.
+                this.gi.persistentDataStore = {};
+                this.persistentData.lastReset = Math.max(this.resetInfo.lastAugReset ?? 0, this.resetInfo.lastNodeReset ?? 0);
+                this.gi.storePersistentData(`resourceModule`, this.persistentData);
+                this.gi.savePersistentData();
+            }
+        }
 
         this.player = await PlayerStats.create();
         await Node.create('home');
         this.nodesLoaded = true;
+        this.createRamPool('share', 0, 'gray');
 
         this.gi.setTimeout(() => {
             // init rest of nodes
             this.buildNodes();
         }, 100);
+
     }
 
     getPathToNode(from: string, to: string): string[] | null {
@@ -65,8 +92,38 @@ export class ResourceModule extends BaseModule {
     async update() {
         this.freeFunds();
         this.funds = await this.call('getServerMoneyAvailable', 'home');
+        this.resetInfo = await this.call('getResetInfo');
+        this.moneySources = await this.call('getMoneySources');
+
+        const now = Date.now();
+        this.resourceScales = {
+            // hacknet is important the first hour, then degrades to 0.2
+            sHacknet: 1 - Math.min((now - this.resetInfo.lastAugReset) / (1000 * 60), 1),
+            // pservers are always important while there is a RAM shortage. The more ram is free, the less important they become. at 10000 GB free space set it to 0
+            pservers: 1 - Math.min(this.getGlobalAvailableRam() / 10000, 1)
+        }
+
+        let totalShares = 0;
+        this.memoryPools.forEach(pool => {
+            totalShares += pool.share;
+        });
+        this.memoryPools.forEach(pool => pool.update(totalShares));
 
         await this.doPurchaseServer();
+
+        const sharePool = this.memoryPools.get('share')
+        const ramPerShare = 1.6 + 2.4;
+        if (sharePool) {
+            const threads = Math.floor((sharePool.freeMemory) / (ramPerShare));
+            if (threads > 0) {
+                sharePool.block(threads * ramPerShare);
+                this.callThreaded('share', threads).finally(() => {
+                    sharePool.free(threads * ramPerShare);
+                })
+            }
+        }
+        await this.buyThorAccess();
+        this.tryBackdoor();
     }
 
     async doPurchaseServer() {
@@ -80,9 +137,11 @@ export class ResourceModule extends BaseModule {
                 return null;
             });
             if (nodeName) {
-                const node = await Node.create(nodeName);
-                this.nodes.push(node);
-                this.ns.toast("Purchased private server " + nodeName);
+                if (!this.getNode(nodeName)) {
+                    const node = await Node.create(nodeName);
+                    this.nodes.push(node);
+                    this.ns.toast("Purchased private server " + nodeName);
+                }
             }
 
         }
@@ -153,6 +212,9 @@ export class ResourceModule extends BaseModule {
     getGlobalAvailableRam(units: number = 1) {
         return this.nodes.reduce((total, node) => total + (Math.floor(node.getFreeRam() / units) * units), 0);
     }
+    getGlobalTotalRam(units: number = 1) {
+        return this.nodes.reduce((total, node) => total + (Math.floor(node.getRam() / units) * units), 0);
+    }
 
     getGlobalAvailableTaskSpace(singleTaskSize: number = 1) {
         return this.nodes.reduce((total, node) => {
@@ -185,17 +247,78 @@ export class ResourceModule extends BaseModule {
     }
 
     canUseCommand(command: keyof NSFunctionNames) {
-        // this.canUseCommand('singularity.applyToCompany')
-        // const parts = (command as string).split('.');
-        // switch (parts[0]) {
-        //     case 'singularity': this.ns.bladeburner.getActionAutolevel
-        // }
+        if (!this.resetInfo) {
+            return false;
+        }
+        const parts = (command as string).split('.');
+        switch (parts[0]) {
+            case 'singularity': return this.resetInfo.ownedSF.has(4) || this.resetInfo.currentNode === 4;
+            default:
+                console.warn("Unknown command for canUseCommand:", command);
+                return false;
+        }
+    }
+
+
+    createRamPool(id: string, share: number, color: string) {
+        if (this.memoryPools.has(id)) {
+            throw new Error("Memory pool with id " + id + " already exists");
+        }
+        return new MemoryPool(id, share, color, this);
+    }
+
+    async buyThorAccess() {
+        if (!this.persistentData!.hasThorAccess && this.availableFunds > 200000) {
+            await win.__dom?.buyThor();
+            this.persistentData!.hasThorAccess = true;
+        }
+    }
+
+    doingBackdoor = false;
+    async tryBackdoor() {
+        if (this.doingBackdoor) {
+            return;
+        }
+        this.doingBackdoor = true;
+        for (const node of this.nodes.sort((a, b) => a.maxMoney - b.maxMoney)) {
+            try {
+                if (
+                    !node.persistentData.backdoorInstalled &&
+                    node.isExternal &&
+                    node.nodeHasRootAccess &&
+                    node.requiredHackingLevel <= (this.player.player?.skills.hacking ?? 0) &&
+                    this.canUseCommand('singularity.installBackdoor')
+                ) {
+                    const path = this.getPathToNode('home', node.id);
+                    if (!path) {
+                        console.log('no path');
+                        return
+                    };
+                    for (let hop of path) {
+                        const success = await this.call('singularity.connect', hop);
+                        if (!success) {
+                            await this.call('singularity.connect', 'home');
+                            continue;
+                        }
+                    }
+                    await this.call('singularity.installBackdoor');
+                    node.persistentData.backdoorInstalled = true;
+                    node.store();
+                    this.ns.toast('Backdoored: ' + node.id)
+                    await this.call('singularity.connect', 'home');
+                    break;
+                }
+            } catch (e) {
+                console.error(e);
+            }
+        }
+        this.doingBackdoor = false;
     }
 }
 
 export class PlayerStats extends BaseModule {
     static registerModule = false;
-    static timeout = 1000;
+    static timeout = 2000;
 
     player?: Player;
 
@@ -210,10 +333,11 @@ export class PlayerStats extends BaseModule {
 
 export class Node extends BaseModule {
     static registerModule = false;
-    static timeout = 10000;
+    static timeout = 1000;
 
     persistentData!: {
         open: boolean;
+        backdoorInstalled: boolean;
     };
     baseSecurity: number = 0;
     growth: number = 0;
@@ -241,16 +365,15 @@ export class Node extends BaseModule {
     }
 
     async init() {
-        const interval = this.gi.setInterval(() => {
-            console.warn(`Node ${this.id} not initialized after 1s, something went wrong.`);
-        }, 1000);
         this.persistentData = this.gi.getPersistentData(`resourceModule_${this.id}`);
         if (!this.persistentData) {
             this.persistentData = {
                 open: false,
+                backdoorInstalled: false,
             };
             this.store();
         }
+        // this.persistentData.backdoorInstalled = false;
 
         this.baseSecurity = await this.call('getServerBaseSecurityLevel', this.id);
         this.growth = await this.call('getServerGrowth', this.id);
@@ -272,22 +395,32 @@ export class Node extends BaseModule {
 
         // copy the caller script to all nodes
         if (!this.isHome) {
-            if (this.nodeHasRootAccess) {
-                await this.call('scp', this.gi.CALLERS.GENERIC, this.id, 'home');
-            }
+            await this.copyCaller();
         } else {
             this.reservedRam = Math.min(Math.max(4, this.maxRam * 0.1), 1024);
         }
 
         this.gi.setTimeout(() => {
             this.gi.getModule(ResourceModule).nodes.push(this);
-        }, 10)
-        clearInterval(interval);
+        }, 100);
+    }
+
+    async copyCaller() {
+        if (this.nodeHasRootAccess) {
+            await this.call('scp', this.gi.CALLERS.GENERIC, this.id, 'home');
+        }
     }
 
     getFreeRam(withReserved: boolean = true) {
         if (this.nodeHasRootAccess) {
             return this.maxRam - this.usedRam - this.blockedRam - (withReserved ? this.reservedRam : 0);
+        }
+        return 0;
+    }
+
+    getRam(withReserved: boolean = true) {
+        if (this.isExecutable) {
+            return this.maxRam - (withReserved ? this.reservedRam : 0);
         }
         return 0;
     }
@@ -304,18 +437,25 @@ export class Node extends BaseModule {
         this.sortOrder = (this.maxMoney * this.hackingSuccessChance) / (this.baseSecurity * this.initialSecurityLevel);
 
         if (this.isExternal) {
-            this.tryNuke()
+            this.tryNuke();
         } else if (this.isPrivateServer) {
-            // check for updating private server
-            const cost = await this.call('getPurchasedServerUpgradeCost', this.id, this.maxRam * 2);
-            if (cost < this.getModule(ResourceModule).availableFunds * this.getModule(ResourceModule).resourceScales.pservers) {
-                this.getModule(ResourceModule).blockFunds(cost);
-                const success = await this.call('upgradePurchasedServer', this.id, this.maxRam * 2);
-                if (success) {
-                    this.maxRam *= 2;
-                    this.store();
-                    this.ns.toast("Upgraded private server " + this.id + " to " + this.maxRam + "GB RAM");
+            // check for updating private server max 5 rounds to fast update servers
+            let upgraded = false;
+            for (let i = 0; i < 5; i++) {
+                const cost = await this.call('getPurchasedServerUpgradeCost', this.id, this.maxRam * 2);
+                if (cost < this.getModule(ResourceModule).availableFunds * this.getModule(ResourceModule).resourceScales.pservers) {
+                    this.getModule(ResourceModule).blockFunds(cost);
+                    const success = await this.call('upgradePurchasedServer', this.id, this.maxRam * 2);
+                    if (success) {
+                        this.maxRam *= 2;
+                        upgraded = true;
+                    }
+                } else {
+                    break;
                 }
+            }
+            if (upgraded) {
+                this.ns.toast("Upgraded private server " + this.id + " to " + this.maxRam + "GB RAM");
             }
         } else if (this.isHome) {
             // TODO: check for updating home
@@ -333,6 +473,7 @@ export class Node extends BaseModule {
         const nuked = await this.call('nuke', this.id).catch(() => false);
         if (nuked) {
             this.nodeHasRootAccess = true;
+            await this.copyCaller();
             this.store();
             this.ns.toast(`Nuked server ${this.id}.`)
         }
@@ -404,4 +545,36 @@ export class Node extends BaseModule {
         return this.id === 'home';
     }
 
+}
+
+export class MemoryPool {
+    totalMemory: number = 0;
+    usedMemory: number = 0;
+
+    constructor(public id: string, public share: number, public color: string, public resourceModule: ResourceModule) {
+        this.resourceModule = resourceModule;
+        this.resourceModule.memoryPools.set(this.id, this);
+    }
+
+    update(totalShares: number) {
+        this.totalMemory = Math.floor(this.resourceModule.getGlobalTotalRam() * (this.share / totalShares));
+        if (!Number.isFinite(this.totalMemory)) {
+            this.totalMemory = 0;
+        }
+    }
+
+    block(ram: number) {
+        if (this.totalMemory < this.usedMemory + ram) {
+            throw new Error("Not enough memory available");
+        }
+        this.usedMemory += ram;
+    }
+
+    free(ram: number) {
+        this.usedMemory = Math.max(0, this.usedMemory - ram);
+    }
+
+    get freeMemory() {
+        return this.totalMemory - this.usedMemory;
+    }
 }
