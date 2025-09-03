@@ -1,24 +1,39 @@
 import { NS } from "@ns";
 import { Node, ResourceModule } from "./modules/resourceModule";
-import { Command, createDeferred, FlattenFunctions, FunctionPropertys, NSFunctionNames } from "./helper";
+import { Command, createDeferred, FlattenFunctions, FunctionPropertys, GlobalEvent, NSFunctionNames } from "./helper";
 
 export enum Callers {
     GENERIC = "lib/callers/caller.ts",
 }
 
+const ports = new Set<number>();
+
 export class GlobalContext {
     ns!: NS;
     modules: { [name: string]: BaseModule } = {};
     CALLERS = Callers;
-    messageid = 1;
     intervals: any[] = [];
     timeouts: any[] = [];
-    commandQueue: Array<Command> = [];
-    requests: Map<number, [(data: any) => void, (reason?: any) => void, number, Node, number, number, Command]> = new Map();
+    eventLoopThrottle = 1;
 
-    initCallbacks: (() => Promise<void>)[] = [];
     baseInitDone = false;
     callCache: Map<string, Promise<any>> = new Map();
+
+    commandQueued: Array<Command> = [];
+    commandSent: { [key: string]: Command } = {};
+
+    messageid = 1;
+    messageHeader = Math.floor(Math.random() * 89999 + 10000) | 0;
+    messagesPerSec = 0;
+    messagesPerSecStack: number[] = [];
+    messageCount = 0;
+    messageLoopStarted = false;
+
+    dummyHomeNode = {
+        id: 'home',
+        getFreeRam: () => 3 - this.dummyHomeNode.blockedRam,
+        blockedRam: 0,
+    } as Node;
 
     callCached<T extends keyof NSFunctionNames, S extends NSFunctionNames[T]>(func: T, ...args: Parameters<S>): Promise<ReturnType<S>> {
         const cacheKey = `${func}:${JSON.stringify(args)}`;
@@ -37,23 +52,17 @@ export class GlobalContext {
     callThreaded<T extends keyof NSFunctionNames, S extends NSFunctionNames[T]>(func: T, threads: number, threaded = true, ...args: Parameters<S>): Promise<ReturnType<S>> {
         this.startMessageLoop();
         const deferred = createDeferred();
-        this.commandQueue.push({ func, threads, args, deferred, tries: 0, threaded, sent: false });
+        this.commandQueued.push({ func, threads, args, deferred, tries: 0, threaded });
         return deferred.promise as any
     }
-
-    dummyHomeNode = {
-        id: 'home',
-        getFreeRam: () => 3 - this.dummyHomeNode.blockedRam,
-        blockedRam: 0,
-    } as Node;
 
     processCommandQueue() {
         var count = 0;
         const time = Date.now();
-        var max = this.commandQueue.length;
+        var max = this.commandQueued.length;
         for (let i = 0; i < max; i++) {
             count++;
-            const command = this.commandQueue[i]!;
+            const command = this.commandQueued[i]!;
             if (command.sent || command.tries > time) {
                 continue;
             }
@@ -67,7 +76,7 @@ export class GlobalContext {
             }
 
             if (!node || cost > node.getFreeRam(command.threaded)) {
-                command.tries += 100;
+                command.tries += 1;
                 continue;
             }
             if (command.threaded) {
@@ -83,105 +92,86 @@ export class GlobalContext {
                     newDeferred.reject = command.deferred.reject
                     newDeferred.resolve = command.deferred.resolve
                     command.deferred.resolve = () => { }
-                    this.commandQueue.push({ func: command.func, threads: command.threads - threadsCanRun, args: command.args, deferred: newDeferred, tries: command.tries, threaded: command.threaded, sent: false });
+                    this.commandQueued.push({ func: command.func, threads: command.threads - threadsCanRun, args: command.args, deferred: newDeferred, tries: command.tries, threaded: command.threaded });
                     max++;
                     command.threads = threadsCanRun;
                 }
-
             }
 
             node.blockedRam += cost * command.threads;
             const mid = this.messageid++;
+            this.messageCount++;
             const port = Math.floor(mid / 45) % 65530 + 5;
+            const midString = this.messageHeader + '_' + mid;
+
             try {
                 const pid = this.ns.exec(
                     this.CALLERS.GENERIC, node.id, { temporary: true, threads: command.threads },
-                    JSON.stringify({ args: JSON.stringify(command.args), func: command.func, cost, port, mid, threads: command.threads }) // param
+                    JSON.stringify({ args: JSON.stringify(command.args), func: command.func, cost, port, mid: midString, threads: command.threads }) // param
                 );
-                this.requests.set(mid, [command.deferred.resolve, command.deferred.reject, cost, node, port, pid, command]);
-                command.sent = true;
+                if (pid === 0) {
+                    // command creation failed!
+                    command.tries += 1;
+                    continue;
+                }
+                command.sent = performance.now();
+                command.mid = midString;
+                command.port = port;
+                command.cost = cost;
+                command.node = node;
+                command.pid = pid;
+                this.commandSent[midString] = command;
             } catch (e) {
                 node.blockedRam -= cost * command.threads;
                 command.deferred.reject(e);
             }
         }
         // remove all sent commands
-        this.commandQueue = this.commandQueue.filter(cmd => !cmd.sent);
+        this.commandQueued = this.commandQueued.filter(cmd => !cmd.sent);
     }
-    messageLoopStarted = false;
-    startMessageLoop() {
-        if (this.messageLoopStarted) return;
-        this.messageLoopStarted = true;
 
-        console.log('start message loop');
-
-        this.setInterval(() => {
-            this.callCache.clear();
-        }, 30000)
-        const ports = new Set<number>();
-
-        const interval = setInterval(() => {
-            this.handleEvents();
-            this.processCommandQueue();
-            // collect all ports of running requests
-            for (let val of this.requests.values()) {
-                ports.add(val[4]);
-            }
-
-            for (const port of ports) {
-                while (true) {
-                    // console.log(this.getFreeRam());
-                    const message = this.ns.readPort(port) as { mid: number, data: any, error: any } | 'NULL PORT DATA';
-                    if (!message || message === 'NULL PORT DATA') {
-                        break;
-                    }
-                    const { mid, data, error } = message
-
-                    if (!mid || !this.requests.has(mid)) {
-                        // console.error("No matching request found for message:", mid);
-                        continue;
-                    }
-                    const [resolve, reject, cost, node, _, pid, { func, threads, args, deferred, tries, threaded }] = this.requests.get(mid)!
-                    // console.log(`Freed RAM: ${cost} on ${node.id}`);
-                    node.blockedRam -= cost;
-                    this.requests.delete(mid);
-                    if (error) {
-                        console.error("Error in caller:", func, threads, args, threaded, error);
-                        reject(error);
-                        continue;
-                    }
-                    resolve(data);
+    handleIncommingMessages() {
+        // collect all ports of running requests
+        for (let val of Object.values(this.commandSent)) {
+            ports.add(val.port!);
+        }
+        // iterate over ports
+        for (const port of ports) {
+            while (true) {
+                const message = this.ns.readPort(port) as { mid: string, data: any, error: any } | 'NULL PORT DATA';
+                if (!message || message === 'NULL PORT DATA') {
+                    break;
                 }
+                const { mid, data, error } = message;
+
+                if (!mid || !this.commandSent[mid]) {
+                    if (mid.startsWith(this.messageHeader.toString())) {
+                        console.error("No matching request found for message:", mid);
+                    } else {
+                        // old request
+                    }
+                    continue;
+                }
+                const command = this.commandSent[mid];
+                delete this.commandSent[mid];
+                command.node!.blockedRam -= command.cost!;
+
+                if (error) {
+                    console.error("Error in caller:", command.func, command.threads, command.args, command.threaded, error);
+                    command.deferred.reject(error);
+                    continue;
+                }
+                command.deferred.resolve(data);
             }
-            ports.clear();
-        }, 2);
-        this.intervals.push(interval);
+        }
+        ports.clear();
     }
-
-    async kill() {
-        this.reset();
-    }
-
-    reset() {
-        console.log("Resetting GlobalContext");
-        this.intervals.forEach(interval => clearInterval(interval));
-        this.timeouts.forEach(timeout => clearTimeout(timeout));
-
-        // kill all running requests
-        // this.requests.forEach(([_, reject, cost, node, __, pid, command]) => {
-        //     this.ns.kill(pid);
-        // });
-    }
-
-    events: { id: number, callback: () => Promise<void> | void, interval?: number, when: number, running: boolean }[] = [];
-    private nextEventId = 0;
-
-    throttle = 1;
 
     handleEvents() {
         const now = Date.now();
         let done = false;
-        this.throttle = this.throttle * 0.999 + 0.001 * (1 + (this.commandQueue.length / 100));
+        this.eventLoopThrottle = this.eventLoopThrottle * 0.999 + 0.001 * (1 + (this.commandQueued.length / 100));
+
         for (const event of this.events) {
             if (!event.running && event.when <= now) {
                 event.running = true;
@@ -198,14 +188,21 @@ export class GlobalContext {
                             console.error("Error in event callback:", e);
                             return Promise.resolve();
                         }).finally(() => {
-                            event.when = Date.now() + (event.interval! * this.throttle);
+                            event.when = Date.now() + (event.interval! * this.eventLoopThrottle);
                             event.running = false;
+                            event.warned = false;
                         })
                     } else {
-                        event.when = Date.now() + (event.interval! * this.throttle);
+                        event.when = Date.now() + (event.interval! * this.eventLoopThrottle);
                         event.running = false;
+                        event.warned = false;
                     }
                 }
+            }
+            if (event.running && event.when + 1000 <= now && !event.warned) {
+                // long running task!
+                console.log('event takes a long time!', event.name);
+                event.warned = true;
             }
         }
         // if a event has ended remove it from the list
@@ -214,9 +211,45 @@ export class GlobalContext {
         }
     }
 
-    setInterval(callback: () => void, timeout: number) {
+    startMessageLoop() {
+        if (this.messageLoopStarted) return;
+        this.messageLoopStarted = true;
+
+        console.log('start message loop');
+
+        this.setInterval(() => {
+            this.callCache.clear();
+        }, 30000)
+
+        this.setInterval(() => {
+            this.messagesPerSecStack.push(this.messageCount);
+            this.messageCount = 0;
+            if (this.messagesPerSecStack.length > 60) {
+                this.messagesPerSecStack.shift();
+            }
+            this.messagesPerSec = this.messagesPerSecStack.reduce((a, b) => a + b, 0) / this.messagesPerSecStack.length;
+        }, 1000)
+
+        const interval = setInterval(() => {
+            this.handleEvents();
+            this.processCommandQueue();
+            this.handleIncommingMessages();
+        }, 2);
+        this.intervals.push(interval);
+    }
+
+    reset() {
+        console.log("Resetting GlobalContext");
+        this.intervals.forEach(interval => clearInterval(interval));
+        this.timeouts.forEach(timeout => clearTimeout(timeout));
+    }
+
+    events: GlobalEvent[] = [];
+    private nextEventId = 0;
+
+    setInterval(callback: () => void, timeout: number, name: string = 'interval') {
         const id = this.nextEventId++;
-        this.events.push({ id, callback, interval: timeout, when: Date.now() + timeout, running: false });
+        this.events.push({ id, name, callback, interval: timeout, when: Date.now() + timeout, running: false });
         return id;
         // const interval = setInterval(callback, timeout);
         // this.intervals.push(interval);
@@ -334,20 +367,24 @@ export class BaseModule {
     callCached = this.gi.callCached.bind(this.gi);
     callThreaded = this.gi.callThreaded.bind(this.gi);
 
+    getName() {
+        return this.constructor.name
+    }
+
     async update() { }
     async init() { }
     async postInit() {
         if ((this.constructor as typeof BaseModule).registerModule) {
-            this.gi.modules[this.constructor.name] = this;
+            this.gi.modules[this.getName()] = this;
         }
         if ((<typeof BaseModule>this.constructor).doesUpdate) {
             this.gi.setInterval(async () => {
                 await this.update().catch((e) => {
-                    this.ns.tprint("Error updating module " + this.constructor.name + ": ", (e as Error).message);
+                    this.ns.tprint("Error updating module " + this.getName() + ": ", (e as Error).message);
                     this.ns.tprint((e as Error).stack);
                     return Promise.resolve();
                 });
-            }, (<typeof BaseModule>this.constructor).timeout);
+            }, (<typeof BaseModule>this.constructor).timeout, this.getName());
         }
         await this.update().catch((e) => {
             this.ns.tprint("Error updating module: ", (e as Error).message);
