@@ -1,4 +1,5 @@
 import { NS } from "@ns";
+import { Node } from "./modules/resourceModule";
 
 export const win = eval("win" + "dow") as Window;
 export const doc = eval("docu" + "ment") as Document;
@@ -69,14 +70,29 @@ export interface HackingParams {
     growTime: number;
 }
 
+// events: { id: number, callback: () => Promise<void> | void, name: string, interval?: number, when: number, running: boolean, warned?: boolean }[] = [];
+export interface GlobalEvent {
+    id: number;
+    callback: () => Promise<void> | void;
+    name: string;
+    interval?: number;
+    when: number;
+    running: boolean;
+    warned?: boolean;
+}
 export interface Command {
-    func: string;
     threads: number;
+    threaded: boolean;
+    func: string;
     args: any[];
+    cost?: number;
     deferred: Deferred<any>
     tries: number;
-    threaded: boolean;
-    sent: boolean;
+    sent?: number;
+    mid?: string;
+    pid?: number;
+    port?: number;
+    node?: Node;
 }
 
 export interface ResourceSchedule {

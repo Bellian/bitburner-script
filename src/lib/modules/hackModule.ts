@@ -93,7 +93,7 @@ export class HackModule extends BaseModule {
             if (weakenThreadsNeeded > 0) {
                 const threadsAvailable = Math.floor(Math.min(weakenThreadsNeeded, this.pool.freeMemory / (1.75)));
                 if (threadsAvailable > 0) {
-                    this.callThreaded('weaken', threadsAvailable, true, node.id, { threads: '$$THREADS' as unknown as number }).then(() => {
+                    this.callThreaded('weaken', threadsAvailable, true, node.id, { threads: '$$THREADS' as unknown as number }).finally(() => {
                         nodeResources.weakenNodes -= threadsAvailable;
                         this.pool.free(threadsAvailable * 1.75);
                     });
@@ -116,7 +116,7 @@ export class HackModule extends BaseModule {
             if (growThreadsNeeded > 0) {
                 const threadsAvailable = Math.floor(Math.min(growThreadsNeeded / 2, this.pool.freeMemory / (1.75)));
                 if (threadsAvailable > 0) {
-                    this.callThreaded('grow', threadsAvailable, true, node.id, { threads: '$$THREADS' as unknown as number }).then(() => {
+                    this.callThreaded('grow', threadsAvailable, true, node.id, { threads: '$$THREADS' as unknown as number }).finally(() => {
                         nodeResources.growNodes -= threadsAvailable;
                         this.pool.free(threadsAvailable * 1.75);
                     });
@@ -134,7 +134,7 @@ export class HackModule extends BaseModule {
             if (hackThreadsNeeded > 0) {
                 const threadsAvailable = Math.floor(Math.min(hackThreadsNeeded, this.pool.freeMemory / (1.7)));
                 if (threadsAvailable > 0) {
-                    this.callThreaded('hack', threadsAvailable, true, node.id, { threads: '$$THREADS' as unknown as number }).then(() => {
+                    this.callThreaded('hack', threadsAvailable, true, node.id, { threads: '$$THREADS' as unknown as number }).finally(() => {
                         nodeResources.hackNodes -= threadsAvailable;
                         this.pool.free(threadsAvailable * 1.70);
                     });

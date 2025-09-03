@@ -57,7 +57,7 @@ export class ResourceModule extends BaseModule {
         this.player = await PlayerStats.create();
         await Node.create('home');
         this.nodesLoaded = true;
-        this.createRamPool('share', 0, 'gray');
+        this.createRamPool('sharePool', 0, 'gray');
 
         this.gi.setTimeout(() => {
             // init rest of nodes
@@ -98,26 +98,26 @@ export class ResourceModule extends BaseModule {
         const now = Date.now();
         this.resourceScales = {
             // hacknet is important the first hour, then degrades to 0.2
-            sHacknet: 1 - Math.min((now - this.resetInfo.lastAugReset) / (1000 * 60), 1),
+            sHacknet: 1 - Math.min((now - this.resetInfo.lastAugReset) / (1000 * 60 * 60 * 1), 1),
             // pservers are always important while there is a RAM shortage. The more ram is free, the less important they become. at 10000 GB free space set it to 0
             pservers: 1 - Math.min(this.getGlobalAvailableRam() / 10000, 1)
         }
 
         let totalShares = 0;
         this.memoryPools.forEach(pool => {
-            totalShares += pool.share;
+            totalShares += pool.shareAmount;
         });
         this.memoryPools.forEach(pool => pool.update(totalShares));
 
         await this.doPurchaseServer();
 
-        const sharePool = this.memoryPools.get('share')
+        const sharePool = this.memoryPools.get('sharePool')
         const ramPerShare = 1.6 + 2.4;
         if (sharePool) {
             const threads = Math.floor((sharePool.freeMemory) / (ramPerShare));
             if (threads > 0) {
                 sharePool.block(threads * ramPerShare);
-                this.callThreaded('share', threads).finally(() => {
+                this.callThreaded('share', threads, true).finally(() => {
                     sharePool.free(threads * ramPerShare);
                 })
             }
@@ -209,11 +209,12 @@ export class ResourceModule extends BaseModule {
         });
     }
 
-    getGlobalAvailableRam(units: number = 1) {
-        return this.nodes.reduce((total, node) => total + (Math.floor(node.getFreeRam() / units) * units), 0);
+    getGlobalAvailableRam(units: number = 1, withReserved: boolean = true) {
+        return this.nodes.reduce((total, node) => total + (Math.floor(node.getFreeRam(withReserved) / units) * units), 0);
     }
-    getGlobalTotalRam(units: number = 1) {
-        return this.nodes.reduce((total, node) => total + (Math.floor(node.getRam() / units) * units), 0);
+
+    getGlobalTotalRam(units: number = 1, withReserved: boolean = true) {
+        return this.nodes.reduce((total, node) => total + (Math.floor(node.getRam(withReserved) / units) * units), 0);
     }
 
     getGlobalAvailableTaskSpace(singleTaskSize: number = 1) {
@@ -260,11 +261,11 @@ export class ResourceModule extends BaseModule {
     }
 
 
-    createRamPool(id: string, share: number, color: string) {
+    createRamPool(id: string, shareAmount: number, color: string) {
         if (this.memoryPools.has(id)) {
             throw new Error("Memory pool with id " + id + " already exists");
         }
-        return new MemoryPool(id, share, color, this);
+        return new MemoryPool(id, shareAmount, color, this);
     }
 
     async buyThorAccess() {
@@ -336,8 +337,8 @@ export class Node extends BaseModule {
     static timeout = 1000;
 
     persistentData!: {
-        open: boolean;
         backdoorInstalled: boolean;
+        initialSecurityLevel: number;
     };
     baseSecurity: number = 0;
     growth: number = 0;
@@ -359,17 +360,14 @@ export class Node extends BaseModule {
 
     constructor(public id: string) {
         super();
-        if (this.isHome) {
-            this.reservedRam = 10;
-        }
     }
 
     async init() {
         this.persistentData = this.gi.getPersistentData(`resourceModule_${this.id}`);
         if (!this.persistentData) {
             this.persistentData = {
-                open: false,
                 backdoorInstalled: false,
+                initialSecurityLevel: await this.call('getServerSecurityLevel', this.id),
             };
             this.store();
         }
@@ -378,7 +376,6 @@ export class Node extends BaseModule {
         this.baseSecurity = await this.call('getServerBaseSecurityLevel', this.id);
         this.growth = await this.call('getServerGrowth', this.id);
         this.maxRam = await this.call('getServerMaxRam', this.id);
-        this.initialSecurityLevel = await this.call('getServerSecurityLevel', this.id);
         this.maxMoney = await this.call('getServerMaxMoney', this.id);
         this.minSecurity = await this.call('getServerMinSecurityLevel', this.id);
         this.requiredHackingLevel = await this.call('getServerRequiredHackingLevel', this.id);
@@ -396,9 +393,8 @@ export class Node extends BaseModule {
         // copy the caller script to all nodes
         if (!this.isHome) {
             await this.copyCaller();
-        } else {
-            this.reservedRam = Math.min(Math.max(4, this.maxRam * 0.1), 1024);
         }
+        this.reservedRam = Math.min(Math.max(4, this.maxRam * 0.1), 1024);
 
         this.gi.setTimeout(() => {
             this.gi.getModule(ResourceModule).nodes.push(this);
@@ -425,14 +421,20 @@ export class Node extends BaseModule {
         return 0;
     }
 
+    getName() {
+        return 'Node_' + this.id;
+    }
+
     async update() {
         // update all the dynamic values
+        if (!this.nodeHasRootAccess) {
+            this.securityLevel = await this.call('getServerSecurityLevel', this.id);
+            this.hackingSuccessChance = await this.callCached('hackAnalyzeChance', this.id);
+            this.moneyAvailable = await this.call('getServerMoneyAvailable', this.id);
+            this.usedRam = await this.call('getServerUsedRam', this.id);
+            this.blockedRam = 0;
+        }
 
-        this.securityLevel = await this.call('getServerSecurityLevel', this.id);
-        this.hackingSuccessChance = await this.callCached('hackAnalyzeChance', this.id);
-        this.moneyAvailable = await this.call('getServerMoneyAvailable', this.id);
-        this.usedRam = await this.call('getServerUsedRam', this.id);
-        this.blockedRam = 0;
 
         this.sortOrder = (this.maxMoney * this.hackingSuccessChance) / (this.baseSecurity * this.initialSecurityLevel);
 
@@ -484,9 +486,6 @@ export class Node extends BaseModule {
     }
 
     async openPorts() {
-        if (this.persistentData.open) {
-            return true;
-        }
         switch (this.numPorts) {
             default:
                 return false;
@@ -494,31 +493,30 @@ export class Node extends BaseModule {
                 if (!await this.callCached('fileExists', 'SQLInject.exe', 'home')) {
                     return false;
                 }
-                this.call('sqlinject', this.id);
+                await this.call('sqlinject', this.id);
             case 4:
                 if (!await this.callCached('fileExists', 'HTTPWorm.exe', 'home')) {
                     return false;
                 }
-                this.call('httpworm', this.id);
+                await this.call('httpworm', this.id);
             case 3:
                 if (!await this.callCached('fileExists', 'relaySMTP.exe', 'home')) {
                     return false;
                 }
-                this.call('relaysmtp', this.id);
+                await this.call('relaysmtp', this.id);
             case 2:
                 if (!await this.callCached('fileExists', 'FTPCrack.exe', 'home')) {
                     return false;
                 }
-                this.call('ftpcrack', this.id);
+                await this.call('ftpcrack', this.id);
             case 1:
                 if (!await this.callCached('fileExists', 'BruteSSH.exe', 'home')) {
                     return false;
                 }
-                this.call('brutessh', this.id);
+                await this.call('brutessh', this.id);
             case 0:
                 break;
         }
-        this.persistentData.open = true;
         return true;
     }
 
@@ -551,13 +549,13 @@ export class MemoryPool {
     totalMemory: number = 0;
     usedMemory: number = 0;
 
-    constructor(public id: string, public share: number, public color: string, public resourceModule: ResourceModule) {
+    constructor(public id: string, public shareAmount: number, public color: string, public resourceModule: ResourceModule) {
         this.resourceModule = resourceModule;
         this.resourceModule.memoryPools.set(this.id, this);
     }
 
     update(totalShares: number) {
-        this.totalMemory = Math.floor(this.resourceModule.getGlobalTotalRam() * (this.share / totalShares));
+        this.totalMemory = Math.floor(this.resourceModule.getGlobalTotalRam(4) * (this.shareAmount / totalShares));
         if (!Number.isFinite(this.totalMemory)) {
             this.totalMemory = 0;
         }
@@ -571,6 +569,9 @@ export class MemoryPool {
     }
 
     free(ram: number) {
+        if (this.usedMemory - ram < 0) {
+            throw new Error("Try to free more ram than blocked");
+        }
         this.usedMemory = Math.max(0, this.usedMemory - ram);
     }
 
