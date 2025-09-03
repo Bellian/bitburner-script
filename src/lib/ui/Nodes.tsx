@@ -115,9 +115,9 @@ export const Nodes = ({ }: NodesProps) => {
                         <div style={{ textAlign: 'right', color: usedRamRatio > 0.9 ? COLORS.GREEN : 'red' }}>{win.__gi.ns.formatPercent(usedRamRatio)}</div>
                         <div style={{ textAlign: 'right', color: availableMoneyRatio > 0.9 ? COLORS.GREEN : 'red' }}>{win.__gi.ns.formatPercent(availableMoneyRatio)}</div>
                         <div style={{ textAlign: 'right', color: securityDifference < 5 ? COLORS.GREEN : 'red' }}>{(securityDifference.toFixed(2))}</div>
-                        <div style={{ textAlign: 'right', color: hackRatio > 0.9 && hackRatio < 1.1 ? COLORS.GREEN : 'red' }}>{resources ? win.__gi.ns.formatPercent(hackRatio) : 'N/A'}</div>
-                        <div style={{ textAlign: 'right', color: weakenRatio > 0.9 && weakenRatio < 1.1 ? COLORS.GREEN : 'red' }}>{resources ? win.__gi.ns.formatPercent(weakenRatio) : 'N/A'}</div>
-                        <div style={{ textAlign: 'right', color: growRatio > 0.9 && growRatio < 1.1 ? COLORS.GREEN : 'red' }}>{resources ? win.__gi.ns.formatPercent(growRatio) : 'N/A'}</div>
+                        <div style={{ textAlign: 'right', color: hackRatio > 0.9 && hackRatio < 1.1 ? COLORS.GREEN : 'red' }}>{resources ? resources.hackNodes : 'N/A'}</div>
+                        <div style={{ textAlign: 'right', color: weakenRatio > 0.9 && weakenRatio < 1.1 ? COLORS.GREEN : 'red' }}>{resources ? resources.weakenNodes : 'N/A'}</div>
+                        <div style={{ textAlign: 'right', color: growRatio > 0.9 && growRatio < 1.1 ? COLORS.GREEN : 'red' }}>{resources ? resources.growNodes : 'N/A'}</div>
                     </HorizontalSplit>
                 })}
             </div>

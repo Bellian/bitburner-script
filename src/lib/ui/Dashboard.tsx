@@ -10,8 +10,8 @@ interface DashboardProps {
 }
 
 export const Dashboard = ({ }: DashboardProps) => {
-    const ramTotal = win.__resource.getGlobalTotalRam();
-    const ramAvailable = Math.max(0, win.__resource.getGlobalAvailableRam());
+    const ramTotal = win.__resource.getGlobalTotalRam(1, false);
+    const ramAvailable = Math.max(0, win.__resource.getGlobalAvailableRam(1, false));
     const sinceInstall = win.__resource.moneySources.sinceInstall;
     const sinceStart = win.__resource.moneySources.sinceStart;
 
@@ -39,11 +39,17 @@ export const Dashboard = ({ }: DashboardProps) => {
                 <HorizontalSplit>
                     <VerticalSplit>
                         <span style={{ flex: '1' }}>Free RAM:</span>
-                        <span>{win.__gi.ns.formatRam(ramAvailable)} ({win.__gi.ns.formatPercent(ramAvailable / ramTotal * 100)})</span>
+                        <span>{win.__gi.ns.formatRam(ramAvailable)} ({win.__gi.ns.formatPercent((ramAvailable / ramTotal))})</span>
                     </VerticalSplit>
                     <VerticalSplit>
                         <span style={{ flex: '1' }}>Money:</span>
                         <span>${win.__gi.ns.formatNumber(win.__resource.availableFunds)}</span>
+                    </VerticalSplit>
+                </HorizontalSplit>
+                <HorizontalSplit>
+                    <VerticalSplit>
+                        <span style={{ flex: '1' }}>Messages per second:</span>
+                        <span>{win.__gi.messagesPerSec | 0}</span>
                     </VerticalSplit>
                 </HorizontalSplit>
             </Section>
@@ -58,7 +64,7 @@ export const Dashboard = ({ }: DashboardProps) => {
                 </HorizontalSplit>
                 <HorizontalSplit>
                     <span style={{ flex: '1' }}>Event Throttling:</span>
-                    <span>{win.__gi.ns.formatPercent(1 / win.__gi.throttle)}</span>
+                    <span>{win.__gi.ns.formatPercent(1 / win.__gi.eventLoopThrottle)}</span>
                 </HorizontalSplit>
             </Section>
 

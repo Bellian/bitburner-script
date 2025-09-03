@@ -7,7 +7,7 @@ export const Pools = () => {
 
 
     const pools = [...win.__resource.memoryPools.values()];
-    const totalPoolShares = pools.reduce((acc, pool) => acc + pool.share, 0);
+    const totalPoolShares = pools.reduce((acc, pool) => acc + pool.shareAmount, 0);
 
     const [i, setI] = React.useState(0);
     React.useEffect(() => {
@@ -27,16 +27,16 @@ export const Pools = () => {
                             type="range"
                             min={0}
                             max={100}
-                            defaultValue={pool.share}
+                            defaultValue={pool.shareAmount}
                             onChange={e => {
-                                pool.share = Number(e.target.value);
+                                pool.shareAmount = Number(e.target.value);
                                 win.__resource.memoryPools.set(pool.id, pool);
                                 setI((i) => i + 1);
                                 // Force update if needed, e.g. via a state or win trigger
                             }}
                             style={{ flex: '3', width: '100%' }}
                         />
-                        <div style={{ flex: '0 0 40px', textAlign: 'right' }}>{pool.share}</div>
+                        <div style={{ flex: '0 0 40px', textAlign: 'right' }}>{pool.shareAmount}</div>
                         <div style={{ flex: '0 0 70px', textAlign: 'right' }}>{win.__gi.ns.formatRam(pool.totalMemory)}</div>
                         <div style={{ flex: '0 0 70px', textAlign: 'right' }}>{win.__gi.ns.formatRam(pool.usedMemory)}</div>
                     </HorizontalSplit>
@@ -45,7 +45,7 @@ export const Pools = () => {
             <p>Memory Pools: {pools.length}</p>
             <HorizontalSplit>
                 {pools.map(pool => (
-                    <div key={pool.id} style={{ flex: pool.share, backgroundColor: pool.color, height: 20 }} />
+                    <div key={pool.id} style={{ flex: pool.shareAmount, backgroundColor: pool.color, height: 20 }} />
                 ))}
             </HorizontalSplit>
         </Section>
