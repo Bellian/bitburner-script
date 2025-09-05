@@ -1,6 +1,8 @@
 import { COLORS, React, win } from '../helper'
+import { Button } from './components/Button';
 import { Debug } from './components/Debug';
 import { HorizontalSplit } from './components/HorizontalSplit';
+import { LaunchWorker } from './components/LaunchWorkerScript';
 import { Section } from './components/Section';
 import { VerticalSplit } from './components/VerticalSplit';
 
@@ -10,11 +12,14 @@ interface DashboardProps {
 }
 
 export const Dashboard = ({ }: DashboardProps) => {
+    if (!win.__resource) {
+        return <LaunchWorker />
+    }
+
     const ramTotal = win.__resource.getGlobalTotalRam(1, false);
     const ramAvailable = Math.max(0, win.__resource.getGlobalAvailableRam(1, false));
     const sinceInstall = win.__resource.moneySources.sinceInstall;
     const sinceStart = win.__resource.moneySources.sinceStart;
-
 
     const [i, setI] = React.useState(0);
     React.useEffect(() => {

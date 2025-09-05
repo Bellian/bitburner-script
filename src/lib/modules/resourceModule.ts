@@ -1,6 +1,9 @@
-import { MoneySources, Player, ResetInfo } from "@ns";
+import { BitNodeMultipliers, MoneySources, Player, ResetInfo } from "@ns";
 import { BaseModule } from "../globalContext";
-import { HackingParams, NSFunctionNames, ResourceSchedule, delay, promote, win } from "../helper";
+import { HashCommand, NSFunctionNames, ResourceSchedule, delay, promote, win } from "../helper";
+import { STAGE_SCALES } from "../data/stageSetups";
+import { HACK_SERVER_FUNCTIONS } from "../data/functionsLists";
+import { HacknetModule } from "./hacknetModule";
 
 
 const PURCHASE_SERVER_PREFIX = 'pserv-'
@@ -16,6 +19,7 @@ export class ResourceModule extends BaseModule {
     schedules: ResourceSchedule[] = [];
     memoryPools: Map<string, MemoryPool> = new Map();
 
+    scaleCalculator = STAGE_SCALES.default;
     resourceScales = {
         sHacknet: 0,
         pservers: 0,
@@ -28,6 +32,13 @@ export class ResourceModule extends BaseModule {
         hasThorAccess: boolean
     } | undefined;
     moneySources!: MoneySources;
+    bitnodeMultipliers?: BitNodeMultipliers;
+
+    hashCommands = {
+        money: { type: 'Sell for Money', priority: 0, lastRun: Date.now() } as HashCommand,
+        serverMoney: { type: 'Increase Maximum Money', priority: 0, arg: 'foodnstuff', lastRun: Date.now() } as HashCommand,
+        serverSecurity: { type: 'Reduce Minimum Security', priority: 0, arg: 'foodnstuff', lastRun: Date.now() } as HashCommand
+    }
 
     async init() {
         promote('__resource', this)
@@ -36,6 +47,13 @@ export class ResourceModule extends BaseModule {
         this.persistentData = this.gi.getPersistentData(`resourceModule`);
         this.resetInfo = await this.call('getResetInfo');
         this.moneySources = await this.call('getMoneySources');
+
+        console.log(this.resetInfo.currentNode);
+        console.log(STAGE_SCALES[this.resetInfo.currentNode]);
+
+        if (STAGE_SCALES[this.resetInfo.currentNode]) {
+            this.scaleCalculator = STAGE_SCALES[this.resetInfo.currentNode];
+        }
 
         if (!this.persistentData || !this.persistentData.lastReset) {
             this.persistentData = {
@@ -66,6 +84,88 @@ export class ResourceModule extends BaseModule {
 
     }
 
+    async update() {
+        this.freeFunds();
+        this.funds = await this.call('getServerMoneyAvailable', 'home');
+        this.resetInfo = await this.call('getResetInfo');
+        this.moneySources = await this.call('getMoneySources');
+
+
+        if (this.canUseCommand('getBitNodeMultipliers') && this.getGlobalTotalRam(1, false) > 16) {
+            this.bitnodeMultipliers = await this.call('getBitNodeMultipliers', this.resetInfo.currentNode, (this.resetInfo.ownedSF[this.resetInfo.currentNode.toString()] ?? 0) + 1);
+        }
+
+        this.resourceScales = {
+            sHacknet: this.scaleCalculator.sHacknet.compute(this.player.player, this.resetInfo),
+            pservers: this.scaleCalculator.pservers.compute(this.player.player, this.resetInfo)
+        }
+
+        let totalShares = 0;
+        this.memoryPools.forEach(pool => {
+            totalShares += pool.shareAmount;
+        });
+        this.memoryPools.forEach(pool => pool.update(totalShares));
+
+        await this.doPurchaseServer();
+
+
+        const sharePool = this.memoryPools.get('sharePool')
+        const ramPerShare = 1.6 + 2.4;
+        if (sharePool) {
+            const threads = Math.floor((sharePool.freeMemory) / (ramPerShare));
+            if (threads > 0) {
+                sharePool.block(threads * ramPerShare);
+                this.callThreaded('share', threads, true).finally(() => {
+                    sharePool.free(threads * ramPerShare);
+                })
+            }
+        }
+        await this.buyThorAccess();
+        await this.doHashCommandProcess();
+        this.tryBackdoor();
+    }
+
+    doHashCommandProcess() {
+        if (!this.getModuleByName<HacknetModule>('HacknetModule')) {
+            // hacknet module not yet initialized
+            return;
+        }
+        // ensure Hash Commands are added
+        for (let hashCommand in this.hashCommands) {
+            if (!this.getModuleByName<HacknetModule>('HacknetModule').hashesPriorityQueue?.includes(this.hashCommands[hashCommand])) {
+                this.getModuleByName<HacknetModule>('HacknetModule').hashesPriorityQueue?.push(this.hashCommands[hashCommand]);
+            }
+        }
+        // figure out Hash Commands boosted Node
+        const targetHackingLevel = 100 * ((this.bitnodeMultipliers?.HackExpGain ?? 1) * this.player.player.mults.hacking_exp) * ((this.bitnodeMultipliers?.HackingLevelMultiplier ?? 1) * this.player.player.mults.hacking);
+        const boostNode = this.nodes.reduce((a, b) => {
+            const difA = a.requiredHackingLevel - targetHackingLevel;
+            const difB = b.requiredHackingLevel - targetHackingLevel;
+            if (difA < 0 && difB < 0) {
+                return difA > difB ? a : b
+            }
+            if (difA < 0 && difB > 0) {
+                return b
+            }
+            if (difA > 0 && difB < 0) {
+                return a
+            }
+            return difA > difB ? b : a
+        });
+        this.hashCommands.serverMoney.arg = boostNode.id;
+        this.hashCommands.serverSecurity.arg = boostNode.id;
+
+        const now = Date.now();
+        // Hash Commands priorities
+        this.hashCommands.serverMoney.priority = /* TimeScale once a minute is target */ Math.min(1, (now - this.hashCommands.serverMoney.lastRun) / (1000 * 60));
+        this.hashCommands.serverSecurity.priority = /* TimeScale once a minute is target */ Math.min(1, (now - this.hashCommands.serverSecurity.lastRun) / (1000 * 60));
+        // const timeSinceReset = now - Math.max(this.resetInfo.lastAugReset, this.resetInfo.lastNodeReset);
+        // const minutesSinceReset = timeSinceReset / (1000 * 60);
+        // const expectedMoney = 1000000 * (minutesSinceReset + 1)
+        // this.hashCommands.money.priority = /* TimeScale money demand bypassed time */ (expectedMoney - this.funds) / (expectedMoney / 2);
+
+    }
+
     getPathToNode(from: string, to: string): string[] | null {
         const visited = new Set<string>();
         const queue: [string, string[]][] = [[from, []]];
@@ -87,43 +187,6 @@ export class ResourceModule extends BaseModule {
             }
         }
         return null;
-    }
-
-    async update() {
-        this.freeFunds();
-        this.funds = await this.call('getServerMoneyAvailable', 'home');
-        this.resetInfo = await this.call('getResetInfo');
-        this.moneySources = await this.call('getMoneySources');
-
-        const now = Date.now();
-        this.resourceScales = {
-            // hacknet is important the first hour, then degrades to 0.2
-            sHacknet: 1 - Math.min((now - this.resetInfo.lastAugReset) / (1000 * 60 * 60 * 1), 1),
-            // pservers are always important while there is a RAM shortage. The more ram is free, the less important they become. at 10000 GB free space set it to 0
-            pservers: 1 - Math.min(this.getGlobalAvailableRam() / 10000, 1)
-        }
-
-        let totalShares = 0;
-        this.memoryPools.forEach(pool => {
-            totalShares += pool.shareAmount;
-        });
-        this.memoryPools.forEach(pool => pool.update(totalShares));
-
-        await this.doPurchaseServer();
-
-        const sharePool = this.memoryPools.get('sharePool')
-        const ramPerShare = 1.6 + 2.4;
-        if (sharePool) {
-            const threads = Math.floor((sharePool.freeMemory) / (ramPerShare));
-            if (threads > 0) {
-                sharePool.block(threads * ramPerShare);
-                this.callThreaded('share', threads, true).finally(() => {
-                    sharePool.free(threads * ramPerShare);
-                })
-            }
-        }
-        await this.buyThorAccess();
-        this.tryBackdoor();
     }
 
     async doPurchaseServer() {
@@ -247,16 +310,30 @@ export class ResourceModule extends BaseModule {
         return totalRam - max;
     }
 
+    hasSFOrLevel(num: number) {
+        return this.resetInfo.ownedSF.has(num) || this.resetInfo.currentNode === num;
+    }
+    hasSF(num: number) {
+        return this.resetInfo.ownedSF.has(num);
+    }
+
     canUseCommand(command: keyof NSFunctionNames) {
         if (!this.resetInfo) {
             return false;
         }
+        command = 'stanek.acceptGift'
         const parts = (command as string).split('.');
         switch (parts[0]) {
-            case 'singularity': return this.resetInfo.ownedSF.has(4) || this.resetInfo.currentNode === 4;
+            case 'getBitNodeMultipliers': return this.hasSFOrLevel(5);
+            case 'hacknet': return !HACK_SERVER_FUNCTIONS.includes(command as string) || this.hasSFOrLevel(9);
+            case 'singularity': return this.hasSFOrLevel(4);
+            case 'bladeburner': return this.hasSFOrLevel(7);
+            case 'gang': return this.hasSFOrLevel(2);
+            case 'sleeve': return this.hasSFOrLevel(10);
+            case 'grafting': return this.hasSF(10);
             default:
                 console.warn("Unknown command for canUseCommand:", command);
-                return false;
+                return true;
         }
     }
 
@@ -269,8 +346,8 @@ export class ResourceModule extends BaseModule {
     }
 
     async buyThorAccess() {
-        if (!this.persistentData!.hasThorAccess && this.availableFunds > 200000) {
-            await win.__dom?.buyThor();
+        if (!this.persistentData!.hasThorAccess && this.availableFunds > 200000 && win.__dom) {
+            await win.__dom.buyThor();
             this.persistentData!.hasThorAccess = true;
         }
     }
@@ -321,7 +398,7 @@ export class PlayerStats extends BaseModule {
     static registerModule = false;
     static timeout = 2000;
 
-    player?: Player;
+    player!: Player;
 
     async init() {
         await this.update();
@@ -397,7 +474,7 @@ export class Node extends BaseModule {
         this.reservedRam = Math.min(Math.max(4, this.maxRam * 0.1), 1024);
 
         this.gi.setTimeout(() => {
-            this.gi.getModule(ResourceModule).nodes.push(this);
+            this.gi.getModuleByName<ResourceModule>('ResourceModule').nodes.push(this);
         }, 100);
     }
 
@@ -408,6 +485,9 @@ export class Node extends BaseModule {
     }
 
     getFreeRam(withReserved: boolean = true) {
+        if (this.isHacknetServer) {
+            return (this.maxRam * 0.1 - this.usedRam - this.blockedRam - (withReserved ? this.reservedRam : 0));
+        }
         if (this.nodeHasRootAccess) {
             return this.maxRam - this.usedRam - this.blockedRam - (withReserved ? this.reservedRam : 0);
         }
@@ -415,6 +495,9 @@ export class Node extends BaseModule {
     }
 
     getRam(withReserved: boolean = true) {
+        if (this.isHacknetServer) {
+            return this.maxRam * 0.1 - (withReserved ? this.reservedRam : 0);
+        }
         if (this.isExecutable) {
             return this.maxRam - (withReserved ? this.reservedRam : 0);
         }
@@ -435,18 +518,19 @@ export class Node extends BaseModule {
             this.blockedRam = 0;
         }
 
-
         this.sortOrder = (this.maxMoney * this.hackingSuccessChance) / (this.baseSecurity * this.initialSecurityLevel);
 
-        if (this.isExternal) {
+        if (this.isHacknetServer) {
+            // do nothing
+        } else if (this.isExternal) {
             this.tryNuke();
         } else if (this.isPrivateServer) {
             // check for updating private server max 5 rounds to fast update servers
             let upgraded = false;
             for (let i = 0; i < 5; i++) {
                 const cost = await this.call('getPurchasedServerUpgradeCost', this.id, this.maxRam * 2);
-                if (cost < this.getModule(ResourceModule).availableFunds * this.getModule(ResourceModule).resourceScales.pservers) {
-                    this.getModule(ResourceModule).blockFunds(cost);
+                if (cost < this.getModuleByName<ResourceModule>('ResourceModule').availableFunds * this.getModuleByName<ResourceModule>('ResourceModule').resourceScales.pservers) {
+                    this.getModuleByName<ResourceModule>('ResourceModule').blockFunds(cost);
                     const success = await this.call('upgradePurchasedServer', this.id, this.maxRam * 2);
                     if (success) {
                         this.maxRam *= 2;
@@ -521,7 +605,7 @@ export class Node extends BaseModule {
     }
 
     get isExternal() {
-        return this.id !== 'home' && !this.isPrivateServer;
+        return this.id !== 'home' && !this.isPrivateServer && !this.isHacknetServer;
     }
 
     get isExecutable() {
@@ -531,12 +615,17 @@ export class Node extends BaseModule {
     get isHackTarget() {
         return this.maxMoney > 0 && this.isExternal && this.nodeHasRootAccess;
     }
+
     get isHackable() {
-        return this.maxMoney > 0 && this.isExternal && this.nodeHasRootAccess && (this.gi.getModule(ResourceModule)?.player?.player?.skills.hacking ?? 0) >= this.requiredHackingLevel;
+        return this.maxMoney > 0 && this.isExternal && this.nodeHasRootAccess && (this.gi.getModuleByName<ResourceModule>('ResourceModule')?.player?.player?.skills.hacking ?? 0) >= this.requiredHackingLevel;
     }
 
     get isPrivateServer() {
         return this.id.startsWith(PURCHASE_SERVER_PREFIX);
+    }
+
+    get isHacknetServer() {
+        return this.id.startsWith('hacknet-server-');
     }
 
     get isHome() {

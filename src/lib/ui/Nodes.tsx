@@ -1,6 +1,7 @@
 import { COLORS, React, win } from '../helper'
 import { Debug } from './components/Debug';
 import { HorizontalSplit } from './components/HorizontalSplit';
+import { LaunchWorker } from './components/LaunchWorkerScript';
 import { Section } from './components/Section';
 import TabNavigation, { Tab } from './components/TabNavigation';
 import { VerticalSplit } from './components/VerticalSplit';
@@ -25,6 +26,16 @@ interface NodesProps {
 export const Nodes = ({ }: NodesProps) => {
     const [sortBy, setSortBy] = React.useState<SortBy>(SortBy.MaxMoney)
     const [filterBy, setFilterBy] = React.useState<Filter>(Filter.Hackable)
+    const [i, setI] = React.useState(0);
+    React.useEffect(() => {
+        const interval = win.__gi.setInterval(() => { setI((prev) => prev + 1); }, 1000);
+        return () => { win.__gi.clearInterval(interval) };
+    }, []);
+
+    if (!win.__resource) {
+        return <LaunchWorker />
+    }
+
     const nodes = win.__resource.nodes.slice()
         .sort((a, b) => {
             switch (sortBy) {
@@ -59,11 +70,6 @@ export const Nodes = ({ }: NodesProps) => {
             }
         );
 
-    const [i, setI] = React.useState(0);
-    React.useEffect(() => {
-        const interval = win.__gi.setInterval(() => { setI((prev) => prev + 1); }, 1000);
-        return () => { win.__gi.clearInterval(interval) };
-    }, []);
 
     return (
         <VerticalSplit>
@@ -94,7 +100,7 @@ export const Nodes = ({ }: NodesProps) => {
                     <div style={{ textAlign: 'right' }}>Used Ram</div>
                     <div style={{ textAlign: 'right' }}>Money</div>
                     <div style={{ textAlign: 'right' }}>Security</div>
-                    <div style={{ textAlign: 'right' }}>hack</div>
+                    <div style={{ textAlign: 'right' }}>h ack</div>
                     <div style={{ textAlign: 'right' }}>weak</div>
                     <div style={{ textAlign: 'right' }}>grow</div>
                 </HorizontalSplit>

@@ -26,11 +26,11 @@ export class HackModule extends BaseModule {
 
     async init() {
         promote('__hack', this)
-        this.pool = this.getModule(ResourceModule).createRamPool('hack', 100, 'blue');
+        this.pool = this.getModuleByName<ResourceModule>('ResourceModule').createRamPool('hack', 100, 'blue');
     }
 
     async update() {
-        const resourceModule = this.getModule(ResourceModule);
+        const resourceModule = this.getModuleByName<ResourceModule>('ResourceModule');
         const hackableNodes = resourceModule.getHackableNodes();
         const nodePromises: Promise<void>[] = [];
 

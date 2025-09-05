@@ -1,3 +1,4 @@
+import { exploitCoinFlip } from '../exploits/rng';
 import { COLORS, doc, React, win } from '../helper'
 import { City } from '../modules/domInteractionModule';
 import { Debug } from './components/Debug';
@@ -27,27 +28,26 @@ const cheats = [
         }
     },
     {
+        name: 'Get All Augmentations With NeuroFlux',
+        action: async () => {
+            const dom = win.__dom;
+            dom.getAllAugmentations(true);
+        }
+    },
+    {
         name: 'Win!',
         action: async () => {
             const dom = win.__dom;
             dom.win();
         }
     },
+    {
+        name: 'Exploit CoinFlip',
+        action: async () => {
+            await exploitCoinFlip();
+        }
+    },
 ];
-/*
-if (!dateTimeOriginal) {
-    dateTimeOriginal = Date.prototype.getTime
-    Date.prototype.getTime = function () { return speedOffset + (Date.now() - speedStarted) * speedFactor }
-}
-const current = (new Date).getTime();
-speedStarted = Date.now();
-speedOffset = current - speedStarted;
-switch (speedFactor) {
-    case 1: speedFactor = 10; break;
-    case 10: speedFactor = 100; break;
-    case 100: speedFactor = 1; break;
-}
-*/
 
 let dateTimeOriginal: any = undefined;
 let speedStarted = Date.now();
@@ -57,14 +57,19 @@ let speedFactor = 1;
 export const Cheats = () => {
     const [speed, setSpeed] = React.useState(1);
     React.useEffect(() => {
-        if (!dateTimeOriginal) {
-            dateTimeOriginal = Date.prototype.getTime
-            Date.prototype.getTime = function () { return speedOffset + (Date.now() - speedStarted) * speedFactor }
-        }
-        const current = (new Date).getTime();
+        const current = (new Date()).getTime();
         speedStarted = Date.now();
         speedOffset = current - speedStarted;
         speedFactor = speed;
+        // if (!dateTimeOriginal) {
+        //     dateTimeOriginal = Date.prototype.getTime
+        //     Date.prototype.getTime = function () { return speedOffset + (Date.now() - speedStarted) * speedFactor }
+        // }
+        console.log('cheat hack initialized');
+        console.log(current)
+        console.log(speedStarted)
+        console.log(speedOffset)
+        console.log(speedOffset)
     }, [speed]);
 
     return (

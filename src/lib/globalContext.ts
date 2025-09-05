@@ -31,7 +31,7 @@ export class GlobalContext {
 
     dummyHomeNode = {
         id: 'home',
-        getFreeRam: () => 3 - this.dummyHomeNode.blockedRam,
+        getFreeRam: () => (8 - 2.9) - this.dummyHomeNode.blockedRam,
         blockedRam: 0,
     } as Node;
 
@@ -268,12 +268,8 @@ export class GlobalContext {
         return timeout;
     }
 
-    getModule<T extends typeof BaseModule>(type: T): InstanceType<T> {
-        return this.modules[type.name] as InstanceType<T>;
-    }
-
-    getModuleByName<T extends typeof BaseModule>(name: string): InstanceType<T> {
-        return this.modules[name] as InstanceType<T>;
+    getModuleByName<T extends BaseModule>(name: string): T {
+        return this.modules[name] as T;
     }
 
     static instance: GlobalContext;
@@ -356,7 +352,6 @@ export class BaseModule {
         return this.gi.ns;
     }
 
-    getModule = this.gi.getModule.bind(this.gi);
     getModuleByName = this.gi.getModuleByName.bind(this.gi);
 
     constructor() {

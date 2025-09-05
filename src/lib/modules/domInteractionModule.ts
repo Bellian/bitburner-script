@@ -86,17 +86,7 @@ export class DomInteractionModule {
     }
 
     getElementIfMatchesContent<T extends HTMLElement>(filter: string, content: string, container?: Document | HTMLElement): T | undefined {
-        let element: T | null = null;
-        if (!container) {
-            container = doc;
-        }
-        [...container?.querySelectorAll<T>(filter)].forEach(el => {
-            const text = el.innerText;
-            if (text.includes(content) && !element) {
-                element = el;
-            }
-        });
-        return element ?? undefined;
+        return this.getElementsIfMatchesContent<T>(filter, content, container)[0]
     }
 
     getElementsIfMatchesContent<T extends HTMLElement>(filter: string, content: string, container?: Document | HTMLElement): T[] {
@@ -191,7 +181,7 @@ export class DomInteractionModule {
         return this.getElementIfExists(this.buildClasses('MuiTypography-root MuiTypography-body1 css-1vn74cx'), this.getGameArea());
     }
 
-    async travelCity(label: City) {
+    async travelCity(label: City | string) {
         await this.navigateMenuCity();
         const city = this.getElementIfMatchesContent(this.buildClasses('MuiTypography-root MuiTypography-body1 css-1vn74cx'), CityLLabelToFull[label]);
         if (city) {
@@ -319,9 +309,22 @@ export class DomInteractionModule {
         await this.wait();
     }
 
-    async emulateInput(input: HTMLInputElement, text: string) {
+
+    async runInTerminal(text: string) {
+        const active = this.findActiveMenuButton();
+        await this.navigateMenuTerminal();
+        const input = doc.getElementById('terminal-input')! as HTMLInputElement;
+        (input as any)._valueTracker.setValue(text);
+        this.emulateInput(input, text);
+        await this.wait();
+        this.emulateTrustedClick(active);
+        await this.wait();
+    }
+
+    async emulateInput(input: HTMLInputElement, text: any) {
         if (!input) return;
-        this.getReactProps(input).onChange({ target: { value: text } })
+        input.value = text;
+        this.getReactProps(input).onChange({ target: { value: text }, currentTarget: { value: text } })
         await this.wait()
         input.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter' }));
     }
@@ -374,13 +377,13 @@ export class DomInteractionModule {
         this.emulateTrustedClick(active);
     }
 
-    async getAllAugmentations() {
+    async getAllAugmentations(allNeuroFlux = false) {
         const active = this.findActiveMenuButton();
         await this.joinAllFactions();
         await this.navigateMenuAugmentations();
         await this.boostAllFactions();
-        await this.buyAllAugmentationsOfFactionContainer();
-        this.emulateTrustedClick(active);
+        await this.buyAllAugmentationsOfFactionContainer(allNeuroFlux);
+        await this.emulateTrustedClick(active);
         await this.wait();
     }
 
@@ -441,8 +444,10 @@ export class DomInteractionModule {
         }
         await this.navigateMenuFactions();
         await this.emulateTrustedClick(this.getElementIfMatchesContent('button', 'Augments'));
-        for (let i = 0; i < 100; i++) {
-            await this.buyNeuroFlux();
+        if (allNeuroFlux) {
+            for (let i = 0; i < 100; i++) {
+                await this.buyNeuroFlux();
+            }
         }
     }
 
@@ -465,7 +470,7 @@ export class DomInteractionModule {
     }
 
     getAllCityLocations(): string[] {
-        return [... this.getGameArea()!.querySelectorAll<HTMLSpanElement>('span[aria-label]')].map(spawn => spawn.ariaLabel ?? '').filter(l => ![
+        return [... this.getGameArea()!.querySelectorAll<HTMLSpanElement>('span[aria-label]')].map(s => s.ariaLabel ?? '').filter(l => ![
             'The Slums',
             'World Stock Exchange',
             'Hospital',
@@ -534,7 +539,7 @@ export class DomInteractionModule {
             await this.GetAllJobs();
             await this.wait(2000);
             await this.removeOverlays();
-            await this.getAllAugmentations();
+            await this.getAllAugmentations(true);
             await this.navigateMenuAugmentations();
             await this.emulateTrustedClick(this.getElementIfMatchesContent('button', 'Install Augmentations'));
             await this.wait();
@@ -569,8 +574,8 @@ export class DomInteractionModule {
             await this.toggleOverview();
         }
         while (true) {
-            const hack = this.getElementIfMatchesContent('p.MuiTypography-root.MuiTypography-body1', 'Hack', this.getOverviewContent());
-            const currentLevel = parseInt((hack?.parentElement?.nextSibling as HTMLElement)?.innerText?.replace(',', '') ?? '0');
+            const hackLevel = this.getElementIfMatchesContent('p.MuiTypography-root.MuiTypography-body1', 'Hack', this.getOverviewContent());
+            const currentLevel = parseInt((hackLevel?.parentElement?.nextSibling as HTMLElement)?.innerText?.replace(',', '') ?? '0');
             if (currentLevel >= level) {
                 break;
             }

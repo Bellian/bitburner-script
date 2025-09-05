@@ -19,7 +19,9 @@ export const Main = ({ }: MainProps) => {
         <>
             {isOpen &&
                 <MovableScreen onReload={() => {
-                    win.__gi.call('exec', 'lib/modules/guiModule.tsx', 'home')
+                    // win.__gi.call('exec', 'lib/modules/guiModule.tsx', 'home')
+                    // run lib/modules/guiModule.tsx 
+                    win.__dom.runInTerminal('home; run lib/modules/guiModule.tsx;')
                 }} onClose={() => setIsOpen(false)} name="Bellian's Tools">
                     <TabNavigation defaultIndex={0}>
                         <Tab title="Dashboard">

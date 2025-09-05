@@ -6,7 +6,6 @@ import { delay } from "./lib/helper";
 import { HackModule } from "./lib/modules/hackModule";
 import { RPCModule } from "./lib/modules/rpcModule";
 import { main as GUIMain } from "./lib/modules/guiModule";
-import { DomInteractionModule } from "./lib/modules/domInteractionModule";
 
 export async function main(ns: NS): Promise<void> {
     if (ns.args[0] && ns.args[0] === 'rpc') {

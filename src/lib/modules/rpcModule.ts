@@ -33,14 +33,14 @@ export class RPCModule extends BaseModule {
                         return this.listNodes();
                 }
             case 'connect':
-                return this.gi.ns.tprint(this.gi.getModule(ResourceModule).getPathToNode('home', request.args[2] as string)?.map(n => `connect ${n};`).join(' '));
+                return this.gi.ns.tprint(this.gi.getModuleByName<ResourceModule>('ResourceModule').getPathToNode('home', request.args[2] as string)?.map(n => `connect ${n};`).join(' '));
             case 'backdoor':
-                return this.gi.ns.tprint(this.gi.getModule(ResourceModule).getPathToNode('home', request.args[2] as string)?.map(n => `connect ${n};`).join(' ') + ' backdoor;');
+                return this.gi.ns.tprint(this.gi.getModuleByName<ResourceModule>('ResourceModule').getPathToNode('home', request.args[2] as string)?.map(n => `connect ${n};`).join(' ') + ' backdoor;');
         }
     }
 
     listNodes() {
-        this.gi.getModule(ResourceModule).nodes.forEach(n => {
+        this.gi.getModuleByName<ResourceModule>('ResourceModule').nodes.forEach(n => {
             let string = ''
             string += `Node ${padString(n.id, 20)}`;
             const freeRam = n.getFreeRam();

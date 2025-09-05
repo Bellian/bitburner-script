@@ -94,6 +94,17 @@ export interface Command {
     port?: number;
     node?: Node;
 }
+export type HashType = 'Sell for Money' | 'Sell for Corporation Funds' | 'Reduce Minimum Security' |
+    'Increase Maximum Money' | 'Improve Studying' | 'Improve Gym Training' |
+    'Exchange for Corporation Research' | 'Exchange for Bladeburner Rank' | 'Exchange for Bladeburner SP' |
+    'Generate Coding Contract' | 'Company Favor';
+
+export interface HashCommand {
+    type: HashType;
+    arg?: string;
+    priority: number;
+    lastRun: number;
+}
 
 export interface ResourceSchedule {
     // start of the task. Granularity in sec
